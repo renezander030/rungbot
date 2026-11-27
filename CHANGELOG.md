@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse scalar configuration sections instead of silently using defaults. Related input-shape report: https://github.com/ccxt/ccxt/issues/31356.
+
 - Validate starting input maps and numeric domains while preserving exact integer counts. Related input validation report: https://github.com/freqtrade/freqtrade/issues/13785.
 
 - Preserve exact integer timestamps, reject fractional timestamps, and handle wide timestamp spans in history diagnostics. Related timestamp report: https://github.com/QuantConnect/Lean/issues/10235.

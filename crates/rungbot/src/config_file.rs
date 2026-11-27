@@ -62,6 +62,21 @@ pub fn load(path: &Path) -> Result<CliConfig, ConfigError> {
 
 pub fn from_str(text: &str) -> Result<CliConfig, ConfigError> {
     let doc = yaml::parse(text).map_err(ConfigError)?;
+    for key in [
+        "ladder",
+        "regime",
+        "research",
+        "notify",
+        "backtest",
+        "sellpolicy",
+    ] {
+        if let Some(node) = doc.get(key) {
+            let disabled = key == "sellpolicy" && matches!(node, Yaml::Bool(false));
+            if !node.is_null() && node.as_map().is_none() && !disabled {
+                return err(format!("`{key}` must be a mapping"));
+            }
+        }
+    }
     let bands = bands_from(doc.get("bands"), Bands::default())?.unwrap_or_default();
     let settings = settings_from(doc.get("ladder"), bands)?;
     let coins = coins_from(doc.get("coins"))?;

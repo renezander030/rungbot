@@ -255,3 +255,46 @@ fn backtest_book_refuses_wrong_shapes_and_invalid_numeric_domains() {
         fixture.assert_error(fixture.window(&[]), 1, "book");
     }
 }
+
+#[test]
+fn scalar_configuration_sections_are_refused_instead_of_ignored() {
+    for key in [
+        "ladder",
+        "regime",
+        "research",
+        "notify",
+        "backtest",
+        "sellpolicy",
+    ] {
+        let fixture = Fixture::new();
+        let config = format!(
+            "{key}: 1\ncoins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n    entry: 100\n"
+        );
+        fixture.write("config.yaml", &config);
+        fixture.assert_error(fixture.check(), 2, key);
+    }
+    for section in [
+        "ladder: null",
+        "regime: null",
+        "research: null",
+        "notify: null",
+        "backtest: null",
+        "sellpolicy: null",
+        "sellpolicy: off",
+        "ladder:",
+    ] {
+        let fixture = Fixture::new();
+        fixture.write(
+            "config.yaml",
+            &format!(
+                "{section}\ncoins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n    entry: 100\n"
+            ),
+        );
+        let output = fixture.check();
+        assert!(
+            output.status.success(),
+            "{section}: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+}
