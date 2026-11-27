@@ -351,3 +351,12 @@ fn invalid_backtest_options_fail_before_replay_and_cache_writes() {
         );
     }
 }
+
+#[test]
+fn duplicate_yaml_keys_are_refused_at_the_input_line() {
+    for config in ["coins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n    entry: 100\n    entry: 101\n", "coins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\ncoins:\n  BBB:\n    venue: gate\n    pair: BBB_USD\n"] {
+        let fixture = Fixture::new();
+        fixture.write("config.yaml", config);
+        fixture.assert_error(fixture.check(), 2, "duplicate key");
+    }
+}

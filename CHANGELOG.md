@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse duplicate YAML keys with their input line instead of overwriting the first value. Related configuration report: https://github.com/freqtrade/freqtrade/issues/13785.
+
 - Refuse invalid backtest windows and numeric options before replay or derived file writes. Related validation report: https://github.com/jesse-ai/jesse/issues/641.
 
 - Refuse scalar configuration sections instead of silently using defaults. Related input-shape report: https://github.com/ccxt/ccxt/issues/31356.

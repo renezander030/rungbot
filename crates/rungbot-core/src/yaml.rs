@@ -192,11 +192,10 @@ fn insert_at(
             }
         }
     }
-    if let Some(existing) = entries.iter_mut().find(|(k, _)| *k == key) {
-        existing.1 = value;
-    } else {
-        entries.push((key, value));
+    if entries.iter().any(|(k, _)| *k == key) {
+        return Err(format!("duplicate key {key:?}"));
     }
+    entries.push((key, value));
     Ok(())
 }
 
