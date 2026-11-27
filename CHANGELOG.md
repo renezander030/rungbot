@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve exact integer timestamps, reject fractional timestamps, and handle wide timestamp spans in history diagnostics. Related timestamp report: https://github.com/QuantConnect/Lean/issues/10235.
+
 - Check saved input against the same schema used by its reader. Related persistence report: https://github.com/jesse-ai/jesse/issues/643.
 
 - Reject nonfinite strategy configuration values before use. Related configuration report: https://github.com/freqtrade/freqtrade/issues/13739.

@@ -53,9 +53,24 @@ impl History {
                 if pair.len() < 2 {
                     return Err(format!("{sym}: each point must be [ts, price]"));
                 }
-                let t = pair[0].as_f64().ok_or("timestamp must be a number")?;
+                let t = match &pair[0] {
+                    Py::Int(t) => *t,
+                    value => {
+                        let t = value
+                            .as_f64()
+                            .ok_or_else(|| format!("history {sym}: timestamp must be a number"))?;
+                        if !t.is_finite()
+                            || t.fract() != 0.0
+                            || t < i64::MIN as f64
+                            || t >= -(i64::MIN as f64)
+                        {
+                            return Err(format!("history {sym}: timestamp must be whole seconds within the signed 64-bit range"));
+                        }
+                        t as i64
+                    }
+                };
                 let px = pair[1].as_f64().ok_or("price must be a number")?;
-                series.push((t as i64, px));
+                series.push((t, px));
             }
             out.push((sym, series));
         }
@@ -105,7 +120,7 @@ impl History {
                 continue;
             };
             for w in pts.windows(2) {
-                if (w[1].0 - w[0].0) as f64 > 3.0 * step {
+                if (i128::from(w[1].0) - i128::from(w[0].0)) as f64 > 3.0 * step {
                     out.push((sym.clone(), w[0].0, w[1].0));
                 }
             }
@@ -127,7 +142,7 @@ impl History {
                 continue;
             };
             for w in pts[..pts.len() - 1].windows(2) {
-                if ((w[1].0 - w[0].0) as f64) < step / 2.0 {
+                if ((i128::from(w[1].0) - i128::from(w[0].0)) as f64) < step / 2.0 {
                     out.push((sym.clone(), w[0].0, w[1].0, step));
                 }
             }
@@ -149,7 +164,8 @@ impl History {
                     continue;
                 }
                 let (from, to, n) = (pts[start].0, pts[i - 1].0, i - start);
-                if n >= FLAT_POINTS && to - from >= FLAT_SPAN_S {
+                if n >= FLAT_POINTS && i128::from(to) - i128::from(from) >= i128::from(FLAT_SPAN_S)
+                {
                     out.push((sym.clone(), from, to, n));
                 }
                 start = i;
@@ -176,7 +192,7 @@ impl History {
             let (Some(step), Some(last)) = (median_step(pts), pts.last()) else {
                 continue;
             };
-            if (latest - last.0) as f64 > 3.0 * step {
+            if (i128::from(latest) - i128::from(last.0)) as f64 > 3.0 * step {
                 out.push((sym.clone(), last.0));
             }
         }
@@ -299,7 +315,10 @@ const FLAT_POINTS: usize = 4;
 const FLAT_SPAN_S: i64 = 86_400;
 
 fn median_step(pts: &[(i64, f64)]) -> Option<f64> {
-    let d: Vec<f64> = pts.windows(2).map(|w| (w[1].0 - w[0].0) as f64).collect();
+    let d: Vec<f64> = pts
+        .windows(2)
+        .map(|w| (i128::from(w[1].0) - i128::from(w[0].0)) as f64)
+        .collect();
     (!d.is_empty()).then(|| py::median(&d))
 }
 

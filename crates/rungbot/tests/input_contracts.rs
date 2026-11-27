@@ -53,6 +53,23 @@ impl Fixture {
         self.run(&["check", "--config", "config.yaml", "--state", "state.json"])
     }
 
+    fn window(&self, extra: &[&str]) -> Output {
+        let mut args = vec![
+            "backtest",
+            "window",
+            "--config",
+            "config.yaml",
+            "--book",
+            "book.json",
+            "--history",
+            "history.json",
+            "--cache-dir",
+            "cache",
+        ];
+        args.extend_from_slice(extra);
+        self.run(&args)
+    }
+
     fn replay(&self) -> Output {
         self.run(&[
             "backtest",
@@ -206,5 +223,18 @@ fn preflight_refuses_an_object_the_state_loader_cannot_read() {
             "{}",
             String::from_utf8_lossy(&output.stdout)
         );
+    }
+}
+
+#[test]
+fn history_timestamps_are_exact_whole_seconds() {
+    for history in [
+        r#"{"AAA":[[0.5,100],[86400.5,101]]}"#,
+        r#"{"AAA":[[NaN,100],[86400,101]]}"#,
+        r#"{"AAA":[[0,100],[1e30,101]]}"#,
+    ] {
+        let fixture = Fixture::new();
+        fixture.write("history.json", history);
+        fixture.assert_error(fixture.window(&[]), 1, "timestamp");
     }
 }
