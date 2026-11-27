@@ -49,6 +49,10 @@ impl Fixture {
         command.output().unwrap()
     }
 
+    fn check(&self) -> Output {
+        self.run(&["check", "--config", "config.yaml", "--state", "state.json"])
+    }
+
     fn replay(&self) -> Output {
         self.run(&[
             "backtest",
@@ -154,4 +158,29 @@ fn replay_refuses_malformed_candle_caches_without_panicking() {
     .unwrap();
     assert!(doc["n_complete90"].as_u64().unwrap() > 0);
     assert!(!doc["shape_stats"].as_object().unwrap().is_empty());
+}
+
+#[test]
+fn nonfinite_strategy_values_are_configuration_errors() {
+    for value in ["NaN", "inf", "-inf"] {
+        for key in [
+            "min_trade_pct",
+            "window_hours",
+            "buy_floor_pct",
+            "target_pct",
+            "breaker_pct",
+            "breaker_days",
+            "trail_giveback_pct",
+        ] {
+            let fixture = Fixture::new();
+            fixture.write("config.yaml", &format!("ladder:\n  {key}: {value}\ncoins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n    entry: 100\n"));
+            fixture.assert_error(fixture.check(), 2, key);
+        }
+        let fixture = Fixture::new();
+        fixture.write(
+            "config.yaml",
+            &format!("coins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n    entry: {value}\n"),
+        );
+        fixture.assert_error(fixture.check(), 2, "entry");
+    }
 }

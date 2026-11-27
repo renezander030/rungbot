@@ -31,10 +31,10 @@ impl Default for Bands {
 impl Bands {
     pub fn new(first_pct: f64, step_pct: f64) -> Result<Self, String> {
         // NaN must be rejected too, hence the explicit check rather than `<= 0.0`.
-        if first_pct.is_nan() || first_pct <= 0.0 {
+        if !first_pct.is_finite() || first_pct <= 0.0 {
             return Err(format!("first_pct must be > 0, got {first_pct}"));
         }
-        if step_pct.is_nan() || step_pct <= 0.0 {
+        if !step_pct.is_finite() || step_pct <= 0.0 {
             return Err(format!("step_pct must be > 0, got {step_pct}"));
         }
         Ok(Bands {

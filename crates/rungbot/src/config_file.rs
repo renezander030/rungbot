@@ -500,7 +500,8 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
 
 fn number(node: &Yaml, what: &str) -> Result<f64, ConfigError> {
     node.as_f64()
-        .ok_or_else(|| ConfigError(format!("`{what}` must be a number")))
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| ConfigError(format!("`{what}` must be a finite number")))
 }
 
 fn bands_from(node: Option<&Yaml>, base: Bands) -> Result<Option<Bands>, ConfigError> {

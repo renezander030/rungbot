@@ -159,6 +159,19 @@ impl Default for Settings {
 
 impl Settings {
     pub fn validate(&self) -> Result<(), ConfigError> {
+        for (name, value) in [
+            ("min_trade_pct", self.min_trade_pct),
+            ("window_hours", self.window_hours),
+            ("buy_floor_pct", self.buy_floor_pct),
+            ("target_pct", self.target_pct),
+            ("breaker_pct", self.breaker_pct),
+            ("breaker_days", self.breaker_days),
+            ("trail_giveback_pct", self.trail_giveback_pct),
+        ] {
+            if !value.is_finite() {
+                return err(format!("`ladder.{name}` must be finite"));
+            }
+        }
         if self.min_core_pct.is_nan() || self.min_core_pct < 0.0 || self.min_core_pct >= 100.0 {
             return err("`ladder.min_core_pct` must be >= 0 and < 100");
         }
@@ -188,8 +201,8 @@ impl Config {
                 ));
             }
             if let Some(e) = c.entry {
-                if e.is_nan() || e <= 0.0 {
-                    return err(format!("coin {}: `entry` must be > 0", c.symbol));
+                if !e.is_finite() || e <= 0.0 {
+                    return err(format!("coin {}: `entry` must be > 0 and finite", c.symbol));
                 }
             }
             if let Some(b) = c.bands {

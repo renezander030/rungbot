@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject nonfinite strategy configuration values before use. Related configuration report: https://github.com/freqtrade/freqtrade/issues/13739.
+
 - Reject malformed replay candle caches with a named input error, and report unavailable comparisons without panicking when valid history has no completed confirmations. Related input-shape report: https://github.com/ccxt/ccxt/issues/31356.
 
 ## 0.8.3
