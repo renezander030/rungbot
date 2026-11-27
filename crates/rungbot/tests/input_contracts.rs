@@ -1,0 +1,157 @@
+//! Invalid local input fails before a report or derived cache is written.
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rungbot-inputs-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(dir.join("cache/candles")).unwrap();
+        let fixture = Self(dir);
+        fixture.write(
+            "config.yaml",
+            "coins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n    entry: 100\n",
+        );
+        fixture.write(
+            "book.json",
+            r#"{"held":{"AAA":1},"stable":{"binance":100},"min_notional":{"AAA":1}}"#,
+        );
+        fixture.write(
+            "history.json",
+            r#"{"AAA":[[0,100],[86400,101],[172800,102],[259200,103]]}"#,
+        );
+        fixture.write("study.json", r#"{"btc_source":"binance:AAAUSD"}"#);
+        fixture
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.0.join(name), text).unwrap();
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rungbot"));
+        command
+            .env_clear()
+            .current_dir(&self.0)
+            .env("HOME", &self.0)
+            .env("RUNGBOT_OFFLINE", "1")
+            .args(args);
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
+        command.output().unwrap()
+    }
+
+    fn replay(&self) -> Output {
+        self.run(&[
+            "backtest",
+            "replay",
+            "btc-confirm",
+            "--study",
+            "study.json",
+            "--cache-dir",
+            "cache",
+            "--out",
+            "out",
+        ])
+    }
+
+    fn assert_error(&self, out: Output, code: i32, message: &str) {
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(code), "{stderr}");
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+        assert!(!self.0.join("out").exists());
+        assert!(!self.0.join("cache/bt-book.json").exists());
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn replay_refuses_malformed_candle_caches_without_panicking() {
+    for raw in [
+        r#"[["2020-01-01",100]]"#,
+        "{}",
+        "[]",
+        r#"[["bad",100,101,99,100]]"#,
+        r#"[["2020-02-30",100,101,99,100]]"#,
+        r#"[["2020-01-01",100,99,101,100]]"#,
+        r#"[["2020-01-01",100,101,99,NaN]]"#,
+    ] {
+        let fixture = Fixture::new();
+        fixture.write("cache/candles/binance_AAAUSD.json", raw);
+        fixture.assert_error(fixture.replay(), 1, "candle cache binance:AAAUSD");
+    }
+    for length in [20, 400] {
+        let fixture = Fixture::new();
+        let rows: Vec<_> = (0..length)
+            .map(|day| {
+                serde_json::json!([
+                    rungbot_backtest::replay::data::day_str(18_000 + day),
+                    100,
+                    101,
+                    99,
+                    100
+                ])
+            })
+            .collect();
+        fixture.write(
+            "cache/candles/binance_AAAUSD.json",
+            &serde_json::to_string(&rows).unwrap(),
+        );
+        let out = fixture.replay();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let doc: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(fixture.0.join("out/replay_nobreadth.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(doc["n_events"], 0);
+        assert_eq!(doc["n_complete90"], 0);
+        assert_eq!(doc["fill_prob"], serde_json::json!({}));
+        assert_eq!(doc["shape_stats"], serde_json::json!({}));
+    }
+    let fixture = Fixture::new();
+    let rows: Vec<_> = (0..400)
+        .map(|day| {
+            serde_json::json!([
+                rungbot_backtest::replay::data::day_str(18_000 + day),
+                100 + day,
+                101 + day,
+                99 + day,
+                100 + day
+            ])
+        })
+        .collect();
+    fixture.write(
+        "cache/candles/binance_AAAUSD.json",
+        &serde_json::to_string(&rows).unwrap(),
+    );
+    let out = fixture.replay();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(fixture.0.join("out/replay_nobreadth.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(doc["n_complete90"].as_u64().unwrap() > 0);
+    assert!(!doc["shape_stats"].as_object().unwrap().is_empty());
+}

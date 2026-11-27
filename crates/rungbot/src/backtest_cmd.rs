@@ -515,7 +515,58 @@ impl Replay {
     /// Bars for a source: `llama:` caches are price-only.
     fn bars(&self, source: &str) -> Result<Vec<Bar>, Failure> {
         let v = self.load(source)?;
-        Ok(if source.starts_with("llama:") {
+        let invalid = |detail: String| other(format!("candle cache {source}: {detail}"));
+        let Py::List(rows) = &v else {
+            return Err(invalid("expected a list of candle rows".into()));
+        };
+        if rows.is_empty() {
+            return Err(invalid("no candle rows".into()));
+        }
+        let price_only = source.starts_with("llama:");
+        let width = if price_only { 2 } else { 5 };
+        let mut previous: Option<&str> = None;
+        for (index, value) in rows.iter().enumerate() {
+            let row = value.as_list();
+            let fail = |message: &str| invalid(format!("row {}: {message}", index + 1));
+            if row.len() < width {
+                return Err(fail("incomplete candle row"));
+            }
+            let date = row[0]
+                .as_str()
+                .ok_or_else(|| fail("date must be YYYY-MM-DD"))?;
+            let bytes = date.as_bytes();
+            if bytes.len() != 10
+                || bytes.iter().enumerate().any(|(i, b)| {
+                    if i == 4 || i == 7 {
+                        *b != b'-'
+                    } else {
+                        !b.is_ascii_digit()
+                    }
+                })
+                || data::day_str(data::day_num(date)) != date
+            {
+                return Err(fail("date must be a valid YYYY-MM-DD"));
+            }
+            if previous.is_some_and(|last| date <= last) {
+                return Err(fail("dates must rise in time"));
+            }
+            previous = Some(date);
+            let prices = row[1..width]
+                .iter()
+                .map(|p| p.as_f64())
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| fail("prices must be numbers"))?;
+            if prices.iter().any(|p| !p.is_finite() || *p <= 0.0) {
+                return Err(fail("prices must be finite and positive"));
+            }
+            if !price_only {
+                let (open, high, low, close) = (prices[0], prices[1], prices[2], prices[3]);
+                if low > open || low > close || high < open || high < close || low > high {
+                    return Err(fail("OHLC extremes do not contain open and close"));
+                }
+            }
+        }
+        Ok(if price_only {
             data::px_bars(&v)
         } else {
             data::ohlc(&v)
