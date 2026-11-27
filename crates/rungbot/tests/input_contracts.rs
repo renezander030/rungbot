@@ -184,3 +184,27 @@ fn nonfinite_strategy_values_are_configuration_errors() {
         fixture.assert_error(fixture.check(), 2, "entry");
     }
 }
+
+#[test]
+fn preflight_refuses_an_object_the_state_loader_cannot_read() {
+    for state in [
+        r#"{"version":1,"coins":false}"#,
+        r#"{"version":1,"coins":{"AAA":false}}"#,
+        r#"{"AAA":false}"#,
+        r#"{"version":999,"coins":{}}"#,
+    ] {
+        let fixture = Fixture::new();
+        fixture.write("state.json", state);
+        fixture.assert_error(fixture.check(), 1, "");
+    }
+    for state in ["{}", r#"{"version":1,"coins":{}}"#] {
+        let fixture = Fixture::new();
+        fixture.write("state.json", state);
+        let output = fixture.check();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+}
