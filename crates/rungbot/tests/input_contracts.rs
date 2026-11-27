@@ -298,3 +298,56 @@ fn scalar_configuration_sections_are_refused_instead_of_ignored() {
         );
     }
 }
+
+#[test]
+fn invalid_backtest_options_fail_before_replay_and_cache_writes() {
+    for flags in [
+        vec!["--days=NaN"],
+        vec!["--days=0"],
+        vec!["--days=-1"],
+        vec!["--days=0.5"],
+        vec!["--fee-pct=-1"],
+        vec!["--fee-pct=100"],
+        vec!["--fee-pct=NaN"],
+        vec!["--bag=-1"],
+        vec!["--max-order=-1"],
+    ] {
+        let fixture = Fixture::new();
+        fixture.assert_error(fixture.window(&flags), 1, "--");
+    }
+    let fixture = Fixture::new();
+    let output = fixture.window(&["--days=1", "--fee-pct=0", "--bag=0", "--max-order=0"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for (section, key) in [
+        ("max_order_usd: -1", "max_order_usd"),
+        ("windows: 1e100", "windows"),
+    ] {
+        let fixture = Fixture::new();
+        fixture.write("config.yaml", &format!("backtest:\n  {section}\ncoins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n    entry: 100\n"));
+        fixture.assert_error(fixture.check(), 2, key);
+    }
+    for windows in ["0", "-1", ""] {
+        let fixture = Fixture::new();
+        fixture.assert_error(
+            fixture.run(&[
+                "backtest",
+                "monthly",
+                "--config",
+                "config.yaml",
+                "--book",
+                "book.json",
+                "--history",
+                "history.json",
+                "--cache-dir",
+                "cache",
+                &format!("--windows={windows}"),
+            ]),
+            1,
+            "windows",
+        );
+    }
+}

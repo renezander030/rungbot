@@ -84,13 +84,26 @@ fn env_f(key: &str) -> Result<Option<f64>, Failure> {
 }
 
 fn flag_f(args: &Args, k: &str, env: &str) -> Result<Option<f64>, Failure> {
-    match args.get(k) {
+    let value = match args.get(k) {
         Some(v) => v
             .parse::<f64>()
             .map(Some)
-            .map_err(|e| Failure::Other(format!("--{k}: {e}"))),
-        None => env_f(env),
+            .map_err(|e| Failure::Other(format!("--{k}: {e}")))?,
+        None => env_f(env)?,
+    };
+    if let Some(x) = value {
+        let valid = x.is_finite()
+            && match k {
+                "days" => x >= 1.0 && x.fract() == 0.0 && x < -(i64::MIN as f64),
+                "fee-pct" => (0.0..100.0).contains(&x),
+                "bag" | "sweep-bag" | "max-order" => x >= 0.0,
+                _ => true,
+            };
+        if !valid {
+            return Err(other(format!("--{k} ({env}): invalid numeric value {x}")));
+        }
     }
+    Ok(value)
 }
 
 fn base_dir(env_key: &str, fallback: &str) -> PathBuf {
@@ -375,6 +388,9 @@ fn cmd_monthly(args: &Args, cfg: &CliConfig) -> Result<(), Failure> {
             .collect::<Result<_, _>>()?,
         None => cfg.backtest.windows.clone(),
     };
+    if windows.is_empty() || windows.iter().any(|days| *days < 1) {
+        return Err(other("--windows must contain positive whole days"));
+    }
     let percoin = !args.has("no-percoin")
         && std::env::var("RUNGBOT_BT_PERCOIN").as_deref() != Ok("0")
         && cfg.backtest.percoin;

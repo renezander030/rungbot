@@ -493,6 +493,9 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
     }
     if let Some(v) = node.get("max_order_usd") {
         b.max_order_usd = number(v, "backtest.max_order_usd")?;
+        if b.max_order_usd < 0.0 {
+            return err("`backtest.max_order_usd` must be nonnegative");
+        }
     }
     if let Some(v) = node.get("drift_band_pct") {
         b.drift_band_pct = number(v, "backtest.drift_band_pct")?;
@@ -505,7 +508,11 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
         b.percoin = !matches!(raw.as_str(), "off" | "false" | "no" | "0");
     }
     if let Some(ws) = num_list(node.get("windows"), "backtest.windows")? {
-        if ws.is_empty() || ws.iter().any(|w| *w < 1.0 || w.fract() != 0.0) {
+        if ws.is_empty()
+            || ws
+                .iter()
+                .any(|w| *w < 1.0 || w.fract() != 0.0 || *w >= -(i64::MIN as f64))
+        {
             return err("`backtest.windows` must be whole days, e.g. 28,90,180");
         }
         b.windows = ws.iter().map(|w| *w as i64).collect();
