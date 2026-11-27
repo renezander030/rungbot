@@ -250,14 +250,22 @@ pub struct Book {
     pub counts: Vec<(String, i64)>,
 }
 
-fn named_from(v: Option<&Py>) -> Result<Named, String> {
+fn named_from(v: Option<&Py>, field: &str) -> Result<Named, String> {
     let mut out = Vec::new();
     if let Some(v) = v {
+        if !matches!(v, Py::Dict(_)) {
+            return Err(format!("book.{field} must be a mapping"));
+        }
         for (k, x) in v.items() {
             let k = k.as_str().ok_or("book keys must be strings")?.to_string();
             let x = x
                 .as_f64()
-                .ok_or_else(|| format!("book value for {k} is not a number"))?;
+                .ok_or_else(|| format!("book.{field} value for {k} is not a number"))?;
+            if !x.is_finite() || x < 0.0 {
+                return Err(format!(
+                    "book.{field} value for {k} must be finite and nonnegative"
+                ));
+            }
             out.push((k, x));
         }
     }
@@ -267,14 +275,28 @@ fn named_from(v: Option<&Py>) -> Result<Named, String> {
 impl Book {
     pub fn parse(text: &str) -> Result<Book, String> {
         let v = py::loads(text)?;
-        let counts = named_from(v.get("counts"))?
-            .into_iter()
-            .map(|(k, c)| (k, c as i64))
-            .collect();
+        if !matches!(&v, Py::Dict(_)) {
+            return Err("book must be a JSON object".into());
+        }
+        let mut counts = Vec::new();
+        if let Some(values) = v.get("counts") {
+            let Py::Dict(entries) = values else {
+                return Err("book.counts must be a mapping".into());
+            };
+            for (key, value) in entries {
+                let key = key.as_str().ok_or("book keys must be strings")?;
+                let count = match value {
+                    Py::Int(n) if *n > 0 => *n,
+                    Py::Float(n) if n.is_finite() && *n > 0.0 && n.fract() == 0.0 && *n < -(i64::MIN as f64) => *n as i64,
+                    _ => return Err(format!("book.counts value for {key} must be a positive whole number within the signed 64-bit range")),
+                };
+                counts.push((key.to_string(), count));
+            }
+        }
         Ok(Book {
-            held: named_from(v.get("held"))?,
-            stable: named_from(v.get("stable"))?,
-            min_notional: named_from(v.get("min_notional"))?,
+            held: named_from(v.get("held"), "held")?,
+            stable: named_from(v.get("stable"), "stable")?,
+            min_notional: named_from(v.get("min_notional"), "min_notional")?,
             counts,
         })
     }

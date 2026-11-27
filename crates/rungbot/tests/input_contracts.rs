@@ -238,3 +238,20 @@ fn history_timestamps_are_exact_whole_seconds() {
         fixture.assert_error(fixture.window(&[]), 1, "timestamp");
     }
 }
+
+#[test]
+fn backtest_book_refuses_wrong_shapes_and_invalid_numeric_domains() {
+    for book in [
+        "[]",
+        r#"{"held":5}"#,
+        r#"{"held":{"AAA":-1}}"#,
+        r#"{"stable":{"binance":NaN}}"#,
+        r#"{"min_notional":{"AAA":-1}}"#,
+        r#"{"counts":{"binance":0.5}}"#,
+        r#"{"counts":{"binance":0}}"#,
+    ] {
+        let fixture = Fixture::new();
+        fixture.write("book.json", book);
+        fixture.assert_error(fixture.window(&[]), 1, "book");
+    }
+}
