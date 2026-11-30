@@ -354,33 +354,35 @@ pub fn run(btc: &Btc, variant: &str, shapes: &[Shape]) -> Py {
     ];
     let nc = comp.len() as f64;
     let mut fp = Py::dict();
-    for d in DEPTHS {
-        let hits = comp
-            .iter()
-            .filter(|e| e.get("fills").and_then(|f| f.get(&key(d))) == Some(&Py::Bool(true)))
-            .count();
-        fp.set(key(d), hits as f64 / nc);
-    }
     let mut ss = Py::dict();
-    for sp in shapes {
-        let get = |e: &Py, k: &str| {
-            e.get("shapes")
-                .and_then(|s| s.get(&sp.name))
-                .and_then(|s| s.get(k))
-                .and_then(|v| v.as_f64())
-                .unwrap_or(f64::NAN)
-        };
-        let rs: Vec<f64> = comp.iter().map(|e| get(e, "ret")).collect();
-        let mut st = stats(&rs);
-        let none = comp
-            .iter()
-            .filter(|e| get(e, "nfilled") == 0.0 && sp.market == 0.0)
-            .count() as f64
-            / nc;
-        st.set("none_filled", none);
-        let dep: Vec<f64> = comp.iter().map(|e| get(e, "deployed")).collect();
-        st.set("mean_deployed", mean(&dep));
-        ss.set(sp.name.as_str(), st);
+    if !comp.is_empty() {
+        for d in DEPTHS {
+            let hits = comp
+                .iter()
+                .filter(|e| e.get("fills").and_then(|f| f.get(&key(d))) == Some(&Py::Bool(true)))
+                .count();
+            fp.set(key(d), hits as f64 / nc);
+        }
+        for sp in shapes {
+            let get = |e: &Py, k: &str| {
+                e.get("shapes")
+                    .and_then(|s| s.get(&sp.name))
+                    .and_then(|s| s.get(k))
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(f64::NAN)
+            };
+            let rs: Vec<f64> = comp.iter().map(|e| get(e, "ret")).collect();
+            let mut st = stats(&rs);
+            let none = comp
+                .iter()
+                .filter(|e| get(e, "nfilled") == 0.0 && sp.market == 0.0)
+                .count() as f64
+                / nc;
+            st.set("none_filled", none);
+            let dep: Vec<f64> = comp.iter().map(|e| get(e, "deployed")).collect();
+            st.set("mean_deployed", mean(&dep));
+            ss.set(sp.name.as_str(), st);
+        }
     }
     out.set("events", Py::List(events));
     out.set("fill_prob", fp);
@@ -462,8 +464,7 @@ pub fn report(
             .collect();
         o.push_str(&format!("\n{v} recent labels: {}\n", seq.join(" ")));
     }
-    let i = btc.c.len() - 1;
-    for j in i - 20..=i {
+    for j in btc.c.len().saturating_sub(21).max(199)..btc.c.len() {
         let w = &btc.c[..=j];
         o.push_str(&format!(
             "  {} close={} sma30={} sma100={} sma200={} ret30={}%\n",

@@ -84,13 +84,26 @@ fn env_f(key: &str) -> Result<Option<f64>, Failure> {
 }
 
 fn flag_f(args: &Args, k: &str, env: &str) -> Result<Option<f64>, Failure> {
-    match args.get(k) {
+    let value = match args.get(k) {
         Some(v) => v
             .parse::<f64>()
             .map(Some)
-            .map_err(|e| Failure::Other(format!("--{k}: {e}"))),
-        None => env_f(env),
+            .map_err(|e| Failure::Other(format!("--{k}: {e}")))?,
+        None => env_f(env)?,
+    };
+    if let Some(x) = value {
+        let valid = x.is_finite()
+            && match k {
+                "days" => x >= 1.0 && x.fract() == 0.0 && x < -(i64::MIN as f64),
+                "fee-pct" => (0.0..100.0).contains(&x),
+                "bag" | "sweep-bag" | "max-order" => x >= 0.0,
+                _ => true,
+            };
+        if !valid {
+            return Err(other(format!("--{k} ({env}): invalid numeric value {x}")));
+        }
     }
+    Ok(value)
 }
 
 fn base_dir(env_key: &str, fallback: &str) -> PathBuf {
@@ -375,6 +388,9 @@ fn cmd_monthly(args: &Args, cfg: &CliConfig) -> Result<(), Failure> {
             .collect::<Result<_, _>>()?,
         None => cfg.backtest.windows.clone(),
     };
+    if windows.is_empty() || windows.iter().any(|days| *days < 1) {
+        return Err(other("--windows must contain positive whole days"));
+    }
     let percoin = !args.has("no-percoin")
         && std::env::var("RUNGBOT_BT_PERCOIN").as_deref() != Ok("0")
         && cfg.backtest.percoin;
@@ -515,7 +531,58 @@ impl Replay {
     /// Bars for a source: `llama:` caches are price-only.
     fn bars(&self, source: &str) -> Result<Vec<Bar>, Failure> {
         let v = self.load(source)?;
-        Ok(if source.starts_with("llama:") {
+        let invalid = |detail: String| other(format!("candle cache {source}: {detail}"));
+        let Py::List(rows) = &v else {
+            return Err(invalid("expected a list of candle rows".into()));
+        };
+        if rows.is_empty() {
+            return Err(invalid("no candle rows".into()));
+        }
+        let price_only = source.starts_with("llama:");
+        let width = if price_only { 2 } else { 5 };
+        let mut previous: Option<&str> = None;
+        for (index, value) in rows.iter().enumerate() {
+            let row = value.as_list();
+            let fail = |message: &str| invalid(format!("row {}: {message}", index + 1));
+            if row.len() < width {
+                return Err(fail("incomplete candle row"));
+            }
+            let date = row[0]
+                .as_str()
+                .ok_or_else(|| fail("date must be YYYY-MM-DD"))?;
+            let bytes = date.as_bytes();
+            if bytes.len() != 10
+                || bytes.iter().enumerate().any(|(i, b)| {
+                    if i == 4 || i == 7 {
+                        *b != b'-'
+                    } else {
+                        !b.is_ascii_digit()
+                    }
+                })
+                || data::day_str(data::day_num(date)) != date
+            {
+                return Err(fail("date must be a valid YYYY-MM-DD"));
+            }
+            if previous.is_some_and(|last| date <= last) {
+                return Err(fail("dates must rise in time"));
+            }
+            previous = Some(date);
+            let prices = row[1..width]
+                .iter()
+                .map(|p| p.as_f64())
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| fail("prices must be numbers"))?;
+            if prices.iter().any(|p| !p.is_finite() || *p <= 0.0) {
+                return Err(fail("prices must be finite and positive"));
+            }
+            if !price_only {
+                let (open, high, low, close) = (prices[0], prices[1], prices[2], prices[3]);
+                if low > open || low > close || high < open || high < close || low > high {
+                    return Err(fail("OHLC extremes do not contain open and close"));
+                }
+            }
+        }
+        Ok(if price_only {
             data::px_bars(&v)
         } else {
             data::ohlc(&v)

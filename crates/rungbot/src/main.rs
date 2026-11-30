@@ -390,8 +390,8 @@ fn check_lines(
             Level::Fail,
             format!("state at {} cannot be read: {e}", state_path.display()),
         )),
-        Ok(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
-            Ok(v) if v.is_object() => out.push((
+        Ok(raw) => match state::decode(&raw) {
+            Ok(_) => out.push((
                 Level::Ok,
                 format!("state at {} reads", state_path.display()),
             )),

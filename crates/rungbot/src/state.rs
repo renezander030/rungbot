@@ -60,6 +60,20 @@ fn home() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
+/// Decode exactly the formats the loader accepts, including the legacy bare map.
+pub fn decode(raw: &str) -> Result<State, String> {
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    if value.get("coins").is_some() || value.get("version").is_some() {
+        let disk: OnDisk = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        if disk.version != VERSION {
+            return Err(format!("unsupported state version {}", disk.version));
+        }
+        Ok(disk.coins)
+    } else {
+        serde_json::from_value(value).map_err(|e| e.to_string())
+    }
+}
+
 /// Prior state, or an empty map on a cold start or an unreadable file.
 pub fn load(path: &Path) -> State {
     if !path.exists() {
@@ -75,17 +89,13 @@ pub fn load(path: &Path) -> State {
             return State::new();
         }
     };
-    match serde_json::from_str::<OnDisk>(&raw) {
-        Ok(d) => d.coins,
-        // Tolerate a bare map, which is what a hand-edited file usually looks like.
-        Err(_) => serde_json::from_str::<State>(&raw).unwrap_or_else(|e| {
-            eprintln!(
-                "WARN: unparseable state at {} ({e}); starting cold",
-                path.display()
-            );
-            State::new()
-        }),
-    }
+    decode(&raw).unwrap_or_else(|e| {
+        eprintln!(
+            "WARN: unparseable state at {} ({e}); starting cold",
+            path.display()
+        );
+        State::new()
+    })
 }
 
 /// Atomic write. Failure warns and continues: a report is still worth printing.

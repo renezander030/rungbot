@@ -62,6 +62,21 @@ pub fn load(path: &Path) -> Result<CliConfig, ConfigError> {
 
 pub fn from_str(text: &str) -> Result<CliConfig, ConfigError> {
     let doc = yaml::parse(text).map_err(ConfigError)?;
+    for key in [
+        "ladder",
+        "regime",
+        "research",
+        "notify",
+        "backtest",
+        "sellpolicy",
+    ] {
+        if let Some(node) = doc.get(key) {
+            let disabled = key == "sellpolicy" && matches!(node, Yaml::Bool(false));
+            if !node.is_null() && node.as_map().is_none() && !disabled {
+                return err(format!("`{key}` must be a mapping"));
+            }
+        }
+    }
     let bands = bands_from(doc.get("bands"), Bands::default())?.unwrap_or_default();
     let settings = settings_from(doc.get("ladder"), bands)?;
     let coins = coins_from(doc.get("coins"))?;
@@ -478,6 +493,9 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
     }
     if let Some(v) = node.get("max_order_usd") {
         b.max_order_usd = number(v, "backtest.max_order_usd")?;
+        if b.max_order_usd < 0.0 {
+            return err("`backtest.max_order_usd` must be nonnegative");
+        }
     }
     if let Some(v) = node.get("drift_band_pct") {
         b.drift_band_pct = number(v, "backtest.drift_band_pct")?;
@@ -490,7 +508,11 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
         b.percoin = !matches!(raw.as_str(), "off" | "false" | "no" | "0");
     }
     if let Some(ws) = num_list(node.get("windows"), "backtest.windows")? {
-        if ws.is_empty() || ws.iter().any(|w| *w < 1.0 || w.fract() != 0.0) {
+        if ws.is_empty()
+            || ws
+                .iter()
+                .any(|w| *w < 1.0 || w.fract() != 0.0 || *w >= -(i64::MIN as f64))
+        {
             return err("`backtest.windows` must be whole days, e.g. 28,90,180");
         }
         b.windows = ws.iter().map(|w| *w as i64).collect();
@@ -500,7 +522,8 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
 
 fn number(node: &Yaml, what: &str) -> Result<f64, ConfigError> {
     node.as_f64()
-        .ok_or_else(|| ConfigError(format!("`{what}` must be a number")))
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| ConfigError(format!("`{what}` must be a finite number")))
 }
 
 fn bands_from(node: Option<&Yaml>, base: Bands) -> Result<Option<Bands>, ConfigError> {

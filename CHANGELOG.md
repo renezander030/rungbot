@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.4
+
+- Fail health checks when the latest completion timestamp is in the future. Related health report: https://github.com/Niqnil/rustrade/issues/773.
+
+- Refuse duplicate YAML keys with their input line instead of overwriting the first value. Related configuration report: https://github.com/freqtrade/freqtrade/issues/13785.
+
+- Refuse invalid backtest windows and numeric options before replay or derived file writes. Related validation report: https://github.com/jesse-ai/jesse/issues/641.
+
+- Refuse scalar configuration sections instead of silently using defaults. Related input-shape report: https://github.com/ccxt/ccxt/issues/31356.
+
+- Validate starting input maps and numeric domains while preserving exact integer counts. Related input validation report: https://github.com/freqtrade/freqtrade/issues/13785.
+
+- Preserve exact integer timestamps, reject fractional timestamps, and handle wide timestamp spans in history diagnostics. Related timestamp report: https://github.com/QuantConnect/Lean/issues/10235.
+
+- Check saved input against the same schema used by its reader. Related persistence report: https://github.com/jesse-ai/jesse/issues/643.
+
+- Reject nonfinite strategy configuration values before use. Related configuration report: https://github.com/freqtrade/freqtrade/issues/13739.
+
+- Reject malformed replay candle caches with a named input error, and report unavailable comparisons without panicking when valid history has no completed confirmations. Related input-shape report: https://github.com/ccxt/ccxt/issues/31356.
+
 ## 0.8.3
 
 - Restore current stable Clippy compatibility in exact arithmetic and trailing-stop replay without changing replay calculations.

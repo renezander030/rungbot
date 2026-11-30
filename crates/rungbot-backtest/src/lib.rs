@@ -53,9 +53,24 @@ impl History {
                 if pair.len() < 2 {
                     return Err(format!("{sym}: each point must be [ts, price]"));
                 }
-                let t = pair[0].as_f64().ok_or("timestamp must be a number")?;
+                let t = match &pair[0] {
+                    Py::Int(t) => *t,
+                    value => {
+                        let t = value
+                            .as_f64()
+                            .ok_or_else(|| format!("history {sym}: timestamp must be a number"))?;
+                        if !t.is_finite()
+                            || t.fract() != 0.0
+                            || t < i64::MIN as f64
+                            || t >= -(i64::MIN as f64)
+                        {
+                            return Err(format!("history {sym}: timestamp must be whole seconds within the signed 64-bit range"));
+                        }
+                        t as i64
+                    }
+                };
                 let px = pair[1].as_f64().ok_or("price must be a number")?;
-                series.push((t as i64, px));
+                series.push((t, px));
             }
             out.push((sym, series));
         }
@@ -105,7 +120,7 @@ impl History {
                 continue;
             };
             for w in pts.windows(2) {
-                if (w[1].0 - w[0].0) as f64 > 3.0 * step {
+                if (i128::from(w[1].0) - i128::from(w[0].0)) as f64 > 3.0 * step {
                     out.push((sym.clone(), w[0].0, w[1].0));
                 }
             }
@@ -127,7 +142,7 @@ impl History {
                 continue;
             };
             for w in pts[..pts.len() - 1].windows(2) {
-                if ((w[1].0 - w[0].0) as f64) < step / 2.0 {
+                if ((i128::from(w[1].0) - i128::from(w[0].0)) as f64) < step / 2.0 {
                     out.push((sym.clone(), w[0].0, w[1].0, step));
                 }
             }
@@ -149,7 +164,8 @@ impl History {
                     continue;
                 }
                 let (from, to, n) = (pts[start].0, pts[i - 1].0, i - start);
-                if n >= FLAT_POINTS && to - from >= FLAT_SPAN_S {
+                if n >= FLAT_POINTS && i128::from(to) - i128::from(from) >= i128::from(FLAT_SPAN_S)
+                {
                     out.push((sym.clone(), from, to, n));
                 }
                 start = i;
@@ -176,7 +192,7 @@ impl History {
             let (Some(step), Some(last)) = (median_step(pts), pts.last()) else {
                 continue;
             };
-            if (latest - last.0) as f64 > 3.0 * step {
+            if (i128::from(latest) - i128::from(last.0)) as f64 > 3.0 * step {
                 out.push((sym.clone(), last.0));
             }
         }
@@ -234,14 +250,22 @@ pub struct Book {
     pub counts: Vec<(String, i64)>,
 }
 
-fn named_from(v: Option<&Py>) -> Result<Named, String> {
+fn named_from(v: Option<&Py>, field: &str) -> Result<Named, String> {
     let mut out = Vec::new();
     if let Some(v) = v {
+        if !matches!(v, Py::Dict(_)) {
+            return Err(format!("book.{field} must be a mapping"));
+        }
         for (k, x) in v.items() {
             let k = k.as_str().ok_or("book keys must be strings")?.to_string();
             let x = x
                 .as_f64()
-                .ok_or_else(|| format!("book value for {k} is not a number"))?;
+                .ok_or_else(|| format!("book.{field} value for {k} is not a number"))?;
+            if !x.is_finite() || x < 0.0 {
+                return Err(format!(
+                    "book.{field} value for {k} must be finite and nonnegative"
+                ));
+            }
             out.push((k, x));
         }
     }
@@ -251,14 +275,28 @@ fn named_from(v: Option<&Py>) -> Result<Named, String> {
 impl Book {
     pub fn parse(text: &str) -> Result<Book, String> {
         let v = py::loads(text)?;
-        let counts = named_from(v.get("counts"))?
-            .into_iter()
-            .map(|(k, c)| (k, c as i64))
-            .collect();
+        if !matches!(&v, Py::Dict(_)) {
+            return Err("book must be a JSON object".into());
+        }
+        let mut counts = Vec::new();
+        if let Some(values) = v.get("counts") {
+            let Py::Dict(entries) = values else {
+                return Err("book.counts must be a mapping".into());
+            };
+            for (key, value) in entries {
+                let key = key.as_str().ok_or("book keys must be strings")?;
+                let count = match value {
+                    Py::Int(n) if *n > 0 => *n,
+                    Py::Float(n) if n.is_finite() && *n > 0.0 && n.fract() == 0.0 && *n < -(i64::MIN as f64) => *n as i64,
+                    _ => return Err(format!("book.counts value for {key} must be a positive whole number within the signed 64-bit range")),
+                };
+                counts.push((key.to_string(), count));
+            }
+        }
         Ok(Book {
-            held: named_from(v.get("held"))?,
-            stable: named_from(v.get("stable"))?,
-            min_notional: named_from(v.get("min_notional"))?,
+            held: named_from(v.get("held"), "held")?,
+            stable: named_from(v.get("stable"), "stable")?,
+            min_notional: named_from(v.get("min_notional"), "min_notional")?,
             counts,
         })
     }
@@ -299,7 +337,10 @@ const FLAT_POINTS: usize = 4;
 const FLAT_SPAN_S: i64 = 86_400;
 
 fn median_step(pts: &[(i64, f64)]) -> Option<f64> {
-    let d: Vec<f64> = pts.windows(2).map(|w| (w[1].0 - w[0].0) as f64).collect();
+    let d: Vec<f64> = pts
+        .windows(2)
+        .map(|w| (i128::from(w[1].0) - i128::from(w[0].0)) as f64)
+        .collect();
     (!d.is_empty()).then(|| py::median(&d))
 }
 

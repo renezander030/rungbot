@@ -106,7 +106,15 @@ pub fn report(cfg: &RunConfig, now: f64, max_age_min: f64, max_rest_days: f64) -
                 } else {
                     format!(" (mode {mode})")
                 };
-                if max_age_min > 0.0 && age > max_age_min * 60.0 {
+                if age < 0.0 {
+                    out.push(check(
+                        Level::Fail,
+                        format!(
+                            "last run timestamp is {} in the future{mode}",
+                            minutes(-age)
+                        ),
+                    ));
+                } else if max_age_min > 0.0 && age > max_age_min * 60.0 {
                     out.push(check(
                         Level::Fail,
                         format!(
