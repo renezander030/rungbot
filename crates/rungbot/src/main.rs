@@ -188,6 +188,9 @@ impl Args {
                     | "variants"
                     | "sources"
             );
+            if takes_value && flags.contains_key(key) {
+                return Err(format!("--{key} specified more than once"));
+            }
             if let Some((k, v)) = bare.split_once('=') {
                 if KNOWN_FLAGS.contains(&k) && !takes_value {
                     return Err(format!("--{k} does not take a value"));

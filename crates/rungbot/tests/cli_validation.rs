@@ -97,3 +97,21 @@ fn valued_options_refuse_missing_or_blank_values() {
     }
     assert!(f.check(&[]).status.success());
 }
+
+#[test]
+fn valued_options_refuse_duplicate_assignments() {
+    let f = Fixture::new();
+    for args in [
+        vec!["check", "--config", "config.yaml", "--config=config.yaml"],
+        vec!["check", "--config=config.yaml", "--state=x", "--state", "y"],
+    ] {
+        f.refused(f.run(&args, &[]), 1, "specified more than once");
+    }
+    assert!(f
+        .run(
+            &["check", "--config", "config.yaml", "--json", "--json"],
+            &[]
+        )
+        .status
+        .success());
+}
