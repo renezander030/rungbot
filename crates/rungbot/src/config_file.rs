@@ -197,8 +197,8 @@ fn regime_from(node: Option<&Yaml>) -> Result<RegimeConfig, ConfigError> {
     let Some(n) = node else { return Ok(r) };
     if let Some(v) = n.get("run_min_signals") {
         let x = number(v, "regime.run_min_signals")?;
-        if !(1.0..=4.0).contains(&x) {
-            return err("`regime.run_min_signals` must be between 1 and 4");
+        if !(1.0..=4.0).contains(&x) || x.fract() != 0.0 {
+            return err("`regime.run_min_signals` must be a whole number between 1 and 4");
         }
         r.run_min_signals = x as usize;
     }
@@ -216,7 +216,13 @@ fn regime_env(mut r: RegimeConfig) -> Result<RegimeConfig, ConfigError> {
                 .trim()
                 .parse()
                 .map_err(|e| ConfigError(format!("{key}: {e}")))?;
+            if !x.is_finite() {
+                return err(format!("{key} must be a finite number"));
+            }
             if is_min {
+                if !(1.0..=4.0).contains(&x) || x.fract() != 0.0 {
+                    return err(format!("{key} must be a whole number between 1 and 4"));
+                }
                 r.run_min_signals = x as usize;
             } else {
                 r.run_ret30_min = x;

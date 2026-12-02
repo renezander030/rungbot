@@ -172,3 +172,23 @@ fn research_counts_are_nonnegative_representable_integers() {
     f.config("research:\n  min_rank: 0\n  max_rank: 4294967295\n  limit: 0\n");
     assert!(f.check(&[]).status.success());
 }
+
+#[test]
+fn regime_environment_values_preserve_numeric_contracts() {
+    let f = Fixture::new();
+    for key in ["RUN_MIN_SIGNALS", "RUN_RET30_MIN"] {
+        for value in ["NaN", "inf", "-inf"] {
+            f.refused(f.check(&[(key, value)]), 2, key);
+        }
+    }
+    for value in ["0", "5", "1.5", "-1"] {
+        f.refused(f.check(&[("RUN_MIN_SIGNALS", value)]), 2, "RUN_MIN_SIGNALS");
+    }
+    f.config("regime:\n  run_min_signals: 1.5\n");
+    f.refused(f.check(&[]), 2, "run_min_signals");
+    f.config("");
+    assert!(f
+        .check(&[("RUN_MIN_SIGNALS", "4"), ("RUN_RET30_MIN", "-0.1")])
+        .status
+        .success());
+}

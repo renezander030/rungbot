@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apply finite and integer validation to environment overrides.
 - Refuse fractional and out-of-range research counts.
 - Validate nested research sections before constructing clients.
 - Refuse scalar nested watcher sections instead of silently using defaults.
