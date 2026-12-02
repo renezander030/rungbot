@@ -72,7 +72,28 @@ impl Drop for Fixture {
 fn switches_refuse_attached_values() {
     let f = Fixture::new();
     for flag in ["--save=false", "--force=0", "--notify=no", "--json="] {
-        f.refused(f.run(&["check", "--config", "config.yaml", flag], &[]), 1, "does not take a value");
+        f.refused(
+            f.run(&["check", "--config", "config.yaml", flag], &[]),
+            1,
+            "does not take a value",
+        );
     }
-    assert!(f.run(&["check", "--config", "config.yaml", "--json"], &[]).status.success());
+    assert!(f
+        .run(&["check", "--config", "config.yaml", "--json"], &[])
+        .status
+        .success());
+}
+
+#[test]
+fn valued_options_refuse_missing_or_blank_values() {
+    let f = Fixture::new();
+    for args in [
+        vec!["check", "--config", "--json"],
+        vec!["check", "--config="],
+        vec!["check", "--config", "  "],
+        vec!["check", "--state", "-H"],
+    ] {
+        f.refused(f.run(&args, &[]), 1, "needs a value");
+    }
+    assert!(f.check(&[]).status.success());
 }

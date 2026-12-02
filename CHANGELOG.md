@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Refuse missing and blank CLI option values.
 - Refuse values attached to presence-only CLI switches so a false-looking value cannot activate them.
 
 ## 0.8.4
