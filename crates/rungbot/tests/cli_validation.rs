@@ -159,3 +159,16 @@ fn research_pipeline_sections_require_mappings() {
     f.config("research: 1\n");
     f.refused(f.research(), 2, "research");
 }
+
+#[test]
+fn research_counts_are_nonnegative_representable_integers() {
+    let f = Fixture::new();
+    for key in ["min_rank", "max_rank", "limit"] {
+        for value in ["-1", "0.5", "1e100"] {
+            f.config(&format!("research:\n  {key}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("research.{key}"));
+        }
+    }
+    f.config("research:\n  min_rank: 0\n  max_rank: 4294967295\n  limit: 0\n");
+    assert!(f.check(&[]).status.success());
+}

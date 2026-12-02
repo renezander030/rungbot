@@ -175,13 +175,13 @@ fn screen_from(node: Option<&Yaml>) -> Result<ScreenConfig, ConfigError> {
         "fee_floor_30d"     => fee_floor_30d,
     }
     if let Some(v) = n.get("min_rank") {
-        s.min_rank = number(v, "research.min_rank")? as u32;
+        s.min_rank = unsigned_integer(v, "research.min_rank", u32::BITS)? as u32;
     }
     if let Some(v) = n.get("max_rank") {
-        s.max_rank = number(v, "research.max_rank")? as u32;
+        s.max_rank = unsigned_integer(v, "research.max_rank", u32::BITS)? as u32;
     }
     if let Some(v) = n.get("limit") {
-        s.limit = number(v, "research.limit")? as usize;
+        s.limit = unsigned_integer(v, "research.limit", usize::BITS)? as usize;
     }
     if s.min_drawdown_pct > s.max_drawdown_pct {
         return err("`research.min_drawdown_pct` cannot exceed max_drawdown_pct");
@@ -525,6 +525,14 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
         b.windows = ws.iter().map(|w| *w as i64).collect();
     }
     Ok(b)
+}
+
+fn unsigned_integer(node: &Yaml, what: &str, bits: u32) -> Result<f64, ConfigError> {
+    let value = number(node, what)?;
+    if value < 0.0 || value.fract() != 0.0 || value >= 2.0_f64.powi(bits as i32) {
+        return err(format!("`{what}` must be a nonnegative {bits}-bit integer"));
+    }
+    Ok(value)
 }
 
 fn number(node: &Yaml, what: &str) -> Result<f64, ConfigError> {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Refuse fractional and out-of-range research counts.
 - Validate nested research sections before constructing clients.
 - Refuse scalar nested watcher sections instead of silently using defaults.
 - Validate the research configuration path before stage dispatch.
