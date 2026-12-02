@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use rungbot_core::candles;
 use rungbot_core::scenarios::{self as model, Book, BookCoin, Model, Series, Zone};
 use rungbot_core::watch::json::Json;
 
@@ -106,6 +107,13 @@ pub fn load_series(d: &DashConfig, sym: &str) -> Result<Series, String> {
         }
         let t = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         let v: Json = serde_json::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))?;
+        let shape = if kind == "ohlc" {
+            candles::Shape::OhlcOrPrice
+        } else {
+            candles::Shape::Price
+        };
+        candles::check(candles::json_rows(&v).as_deref(), shape)
+            .map_err(|fault| format!("candle cache {}: {fault}", p.display()))?;
         srcs.push((kind, v));
     }
     model::series_from_sources(&srcs)

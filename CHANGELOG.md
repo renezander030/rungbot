@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Check every replay candle cache (ohlc, price, coinmetrics, Fear & Greed) against one contract before it is indexed or used, in the backtest replays, fill odds and dashboard scenarios; a malformed cache is refused with its file and first fault.
+
 ## 0.8.4
 
 - Fail health checks when the latest completion timestamp is in the future. Related health report: https://github.com/Niqnil/rustrade/issues/773.

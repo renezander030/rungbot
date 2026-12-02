@@ -15,6 +15,7 @@ use rungbot_backtest::replay::{btc_confirm_analysis, btc_top};
 use rungbot_backtest::sweep::{self, SweepOpts};
 use rungbot_backtest::window::{self, WindowOpts};
 use rungbot_backtest::{invariants, Book, History};
+use rungbot_core::candles::{self, Fault};
 use rungbot_core::{time, Venue};
 
 use crate::config_file::CliConfig;
@@ -528,65 +529,48 @@ impl Replay {
         .map_err(|e| other(format!("{}: {e}", p.display())))
     }
 
-    /// Bars for a source: `llama:` caches are price-only.
+    /// Bars for a source: `llama:` caches are price-only. The cache is checked against
+    /// the candle contract ([`rungbot_core::candles`]) before any row is read.
     fn bars(&self, source: &str) -> Result<Vec<Bar>, Failure> {
         let v = self.load(source)?;
-        let invalid = |detail: String| other(format!("candle cache {source}: {detail}"));
-        let Py::List(rows) = &v else {
-            return Err(invalid("expected a list of candle rows".into()));
-        };
-        if rows.is_empty() {
-            return Err(invalid("no candle rows".into()));
-        }
         let price_only = source.starts_with("llama:");
-        let width = if price_only { 2 } else { 5 };
-        let mut previous: Option<&str> = None;
-        for (index, value) in rows.iter().enumerate() {
-            let row = value.as_list();
-            let fail = |message: &str| invalid(format!("row {}: {message}", index + 1));
-            if row.len() < width {
-                return Err(fail("incomplete candle row"));
-            }
-            let date = row[0]
-                .as_str()
-                .ok_or_else(|| fail("date must be YYYY-MM-DD"))?;
-            let bytes = date.as_bytes();
-            if bytes.len() != 10
-                || bytes.iter().enumerate().any(|(i, b)| {
-                    if i == 4 || i == 7 {
-                        *b != b'-'
-                    } else {
-                        !b.is_ascii_digit()
-                    }
-                })
-                || data::day_str(data::day_num(date)) != date
-            {
-                return Err(fail("date must be a valid YYYY-MM-DD"));
-            }
-            if previous.is_some_and(|last| date <= last) {
-                return Err(fail("dates must rise in time"));
-            }
-            previous = Some(date);
-            let prices = row[1..width]
-                .iter()
-                .map(|p| p.as_f64())
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| fail("prices must be numbers"))?;
-            if prices.iter().any(|p| !p.is_finite() || *p <= 0.0) {
-                return Err(fail("prices must be finite and positive"));
-            }
-            if !price_only {
-                let (open, high, low, close) = (prices[0], prices[1], prices[2], prices[3]);
-                if low > open || low > close || high < open || high < close || low > high {
-                    return Err(fail("OHLC extremes do not contain open and close"));
-                }
-            }
-        }
+        let shape = if price_only {
+            candles::Shape::Price
+        } else {
+            candles::Shape::Ohlc
+        };
+        self.checked(source, candles::check(candle_rows(&v).as_deref(), shape))?;
         Ok(if price_only {
             data::px_bars(&v)
         } else {
             data::ohlc(&v)
         })
+    }
+
+    /// A cache fault as the error that names the source, its file and the fault.
+    fn checked(&self, source: &str, r: Result<(), candles::Fault>) -> Result<(), Failure> {
+        r.map_err(|fault| {
+            other(format!(
+                "candle cache {source} ({}): {fault}",
+                self.file_for(source).display()
+            ))
+        })
+    }
+
+    /// The `coinmetrics` cache, checked: `(date, price)` for every row that has both.
+    fn coinmetrics(&self) -> Result<Vec<(String, f64)>, Failure> {
+        let source = "coinmetrics:btc_priceusd";
+        let v = self.load(source)?;
+        self.checked(source, check_coinmetrics(&v))?;
+        Ok(data::coinmetrics(&v))
+    }
+
+    /// The Fear & Greed cache, checked: `(epoch_seconds, value)`.
+    fn fng(&self) -> Result<Vec<(i64, i64)>, Failure> {
+        let source = "fng:history";
+        let v = self.load(source)?;
+        self.checked(source, check_fng(&v))?;
+        Ok(data::fng(&v))
     }
 
     fn btc_source(&self) -> String {
@@ -610,6 +594,136 @@ impl Replay {
         )
         .map_err(|e| other(format!("{}: {e}", p.display())))
     }
+}
+
+/// A candle cache's rows for [`candles::check`]; `None` when the cache is not a list.
+fn candle_rows(v: &Py) -> Option<Vec<Option<candles::Row<'_>>>> {
+    let Py::List(rows) = v else {
+        return None;
+    };
+    Some(
+        rows.iter()
+            .map(|r| match r {
+                Py::List(items) | Py::Tuple(items) => Some(candles::Row {
+                    date: items.first().and_then(Py::as_str),
+                    values: items.iter().skip(1).map(py_number).collect(),
+                }),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+/// A JSON number or numeric string as a price; a bool, null or other text is none.
+fn py_number(v: &Py) -> Option<f64> {
+    match v {
+        Py::Bool(_) => None,
+        other => other.as_f64(),
+    }
+}
+
+/// The `coinmetrics` contract: a list (or `{"data": [...]}`) of rows, each an object or a
+/// `[date, price]` list. Rows without a price are skipped, as [`data::coinmetrics`] does;
+/// the priced rows need a valid date and a finite, positive price, dates rising, and at
+/// least one of them.
+fn check_coinmetrics(v: &Py) -> Result<(), Fault> {
+    let whole = |message| Fault { row: None, message };
+    let rows = match v.get("data") {
+        Some(d @ Py::List(_)) => d.as_list(),
+        Some(_) => return Err(whole("`data` must be a list of rows")),
+        None => match v {
+            Py::List(rows) => rows.as_slice(),
+            _ => return Err(whole("expected a list of rows")),
+        },
+    };
+    let mut priced: Vec<Option<candles::Row<'_>>> = Vec::new();
+    for (index, r) in rows.iter().enumerate() {
+        let (date, price) = match r {
+            Py::Dict(_) => (
+                r.get("time")
+                    .filter(|x| x.truthy())
+                    .or_else(|| r.get("date")),
+                r.get("PriceUSD")
+                    .filter(|x| x.truthy())
+                    .or_else(|| r.get("price")),
+            ),
+            Py::List(x) | Py::Tuple(x) if x.len() >= 2 => (Some(&x[0]), Some(&x[1])),
+            _ => {
+                return Err(Fault {
+                    row: Some(index + 1),
+                    message: "a row must be an object or a [date, price] list",
+                })
+            }
+        };
+        let (Some(date), Some(price)) = (date, price) else {
+            continue;
+        };
+        if !(date.truthy() && price.truthy()) {
+            continue;
+        }
+        let row = candles::Row {
+            date: date.as_str().map(|d| d.get(..10).unwrap_or(d)),
+            values: vec![py_number(price)],
+        };
+        candles::check(
+            Some(std::slice::from_ref(&Some(row))),
+            candles::Shape::Price,
+        )
+        .map_err(|f| Fault {
+            row: Some(index + 1),
+            ..f
+        })?;
+        priced.push(Some(candles::Row {
+            date: date.as_str().map(|d| d.get(..10).unwrap_or(d)),
+            values: vec![py_number(price)],
+        }));
+        let n = priced.len();
+        if n >= 2 {
+            candles::check(Some(&priced[n - 2..]), candles::Shape::Price).map_err(|f| Fault {
+                row: Some(index + 1),
+                ..f
+            })?;
+        }
+    }
+    if priced.is_empty() {
+        return Err(whole("no priced rows"));
+    }
+    Ok(())
+}
+
+/// The Fear & Greed contract: a non-empty list of `{"timestamp", "value"}` objects with
+/// finite numbers, one row per timestamp. The index lists newest first, so any order.
+fn check_fng(v: &Py) -> Result<(), Fault> {
+    let whole = |message| Fault { row: None, message };
+    let Py::List(rows) = v else {
+        return Err(whole("expected a list of rows"));
+    };
+    if rows.is_empty() {
+        return Err(whole("no rows"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (index, r) in rows.iter().enumerate() {
+        let fail = |message| Fault {
+            row: Some(index + 1),
+            message,
+        };
+        if !matches!(r, Py::Dict(_)) {
+            return Err(fail("a row must be an object"));
+        }
+        let (Some(t), Some(x)) = (r.get("timestamp"), r.get("value")) else {
+            return Err(fail("a row needs `timestamp` and `value`"));
+        };
+        let (Some(t), Some(x)) = (py_number(t), py_number(x)) else {
+            return Err(fail("`timestamp` and `value` must be numbers"));
+        };
+        if !t.is_finite() || !x.is_finite() || t < 0.0 {
+            return Err(fail("`timestamp` and `value` must be finite"));
+        }
+        if !seen.insert(t as i64) {
+            return Err(fail("duplicate timestamp"));
+        }
+    }
+    Ok(())
 }
 
 fn f64s(v: &Py) -> Vec<f64> {
@@ -892,8 +1006,8 @@ fn cmd_replay(args: &Args) -> Result<(), Failure> {
             };
             let inputs = btc_top::Inputs {
                 binance,
-                coinmetrics: data::coinmetrics(&r.load("coinmetrics:btc_priceusd")?),
-                fng: data::fng(&r.load("fng:history")?),
+                coinmetrics: r.coinmetrics()?,
+                fng: r.fng()?,
             };
             let (out, doc) = btc_top::run(&inputs);
             r.save("btc_top_results.json", &doc, 1)?;
@@ -923,8 +1037,9 @@ fn cmd_replay(args: &Args) -> Result<(), Failure> {
                     .unwrap_or_default()
             };
             let mut merged = std::collections::BTreeMap::new();
-            if let Ok(cm) = r.load("coinmetrics:btc_priceusd") {
-                for (d, v) in data::coinmetrics(&cm) {
+            // the early BTC history is optional here, but a cache that is there must hold
+            if r.file_for("coinmetrics:btc_priceusd").exists() {
+                for (d, v) in r.coinmetrics()? {
                     merged.insert(d, v);
                 }
             }

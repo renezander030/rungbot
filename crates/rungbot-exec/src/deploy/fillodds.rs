@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use indexmap::IndexMap;
+use rungbot_core::candles;
 use rungbot_core::regime::{running_from_series, sma, RegimeConfig};
 use rungbot_core::watch::pyfmt::{comma, sum as py_sum};
 use serde::Serialize;
@@ -40,7 +41,9 @@ fn fnum(v: Option<&Value>) -> Result<f64, String> {
     })
 }
 
-/// The longest cached series for `sym`, ascending, or empty.
+/// The longest cached series for `sym`, ascending, or empty when no cache file is
+/// there. A file that is there must meet the candle contract
+/// ([`rungbot_core::candles`]); the first fault refuses it, naming the file.
 pub fn load_series(cache: &Path, sym: &str) -> Result<Vec<Day>, String> {
     let mut best: Vec<Day> = Vec::new();
     for pat in SOURCES {
@@ -49,12 +52,15 @@ pub fn load_series(cache: &Path, sym: &str) -> Result<Vec<Day>, String> {
             continue;
         }
         let raw = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-        let rows: Vec<Vec<Value>> =
-            serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
+        let doc: Value = serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
+        candles::check(candle_rows(&doc).as_deref(), candles::Shape::Ohlc)
+            .map_err(|fault| format!("candle cache {}: {fault}", p.display()))?;
+        let rows = doc.as_array().map(Vec::as_slice).unwrap_or_default();
         if rows.len() > best.len() {
             best = rows
                 .iter()
                 .map(|r| {
+                    let r = r.as_array().map(Vec::as_slice).unwrap_or_default();
                     Ok((
                         r.first().cloned().unwrap_or(Value::Null),
                         fnum(r.get(2))?,
@@ -66,6 +72,29 @@ pub fn load_series(cache: &Path, sym: &str) -> Result<Vec<Day>, String> {
         }
     }
     Ok(best)
+}
+
+/// A cache's rows for [`candles::check`]; `None` when the cache is not a list.
+fn candle_rows(doc: &Value) -> Option<Vec<Option<candles::Row<'_>>>> {
+    Some(
+        doc.as_array()?
+            .iter()
+            .map(|r| {
+                let items = r.as_array()?;
+                Some(candles::Row {
+                    date: items.first().and_then(Value::as_str),
+                    values: items
+                        .iter()
+                        .skip(1)
+                        .map(|v| match v {
+                            Value::Number(_) | Value::String(_) => crate::pyfmt::to_float(v).ok(),
+                            _ => None,
+                        })
+                        .collect(),
+                })
+            })
+            .collect(),
+    )
 }
 
 fn date_key(v: &Value) -> String {
