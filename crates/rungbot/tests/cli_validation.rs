@@ -115,3 +115,19 @@ fn valued_options_refuse_duplicate_assignments() {
         .status
         .success());
 }
+
+#[test]
+fn research_config_option_requires_one_explicit_path() {
+    let f = Fixture::new();
+    for extra in [
+        vec!["--config"],
+        vec!["--config="],
+        vec!["--config", "--help"],
+        vec!["--config", "config.yaml", "--config=config.yaml"],
+    ] {
+        let mut args = vec!["research", "theses", "--example"];
+        args.extend(extra);
+        f.refused(f.run(&args, &[]), 2, "--config");
+    }
+    assert!(f.research().status.success());
+}

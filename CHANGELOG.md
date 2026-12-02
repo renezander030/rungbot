@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Validate the research configuration path before stage dispatch.
 - Refuse ambiguous duplicate CLI option assignments.
 - Refuse missing and blank CLI option values.
 - Refuse values attached to presence-only CLI switches so a false-looking value cannot activate them.

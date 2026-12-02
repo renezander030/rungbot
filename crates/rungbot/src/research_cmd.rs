@@ -168,24 +168,44 @@ pub fn settings_from(node: Option<&Yaml>) -> Result<Settings, ConfigError> {
 }
 
 /// Pull `--config PATH` out of the research arguments; the rest go to the stage.
-fn split_config(argv: &[String]) -> (Option<String>, Vec<String>) {
+fn split_config(argv: &[String]) -> Result<(Option<String>, Vec<String>), String> {
     let (mut cfg, mut rest) = (None, Vec::new());
     let mut it = argv.iter();
     while let Some(a) = it.next() {
-        if a == "--config" {
-            cfg = it.next().cloned();
-        } else if let Some(p) = a.strip_prefix("--config=") {
-            cfg = Some(p.to_string());
+        let value = if a == "--config" {
+            Some(
+                it.next()
+                    .filter(|v| !v.starts_with("--") && !matches!(v.as_str(), "-h" | "-H"))
+                    .ok_or_else(|| "--config needs a value".to_string())?
+                    .as_str(),
+            )
+        } else {
+            a.strip_prefix("--config=")
+        };
+        if let Some(value) = value {
+            if value.trim().is_empty() {
+                return Err("--config needs a value".into());
+            }
+            if cfg.is_some() {
+                return Err("--config specified more than once".into());
+            }
+            cfg = Some(value.to_string());
         } else {
             rest.push(a.clone());
         }
     }
-    (cfg, rest)
+    Ok((cfg, rest))
 }
 
 /// `rungbot research <stage> ...`. Returns the exit code.
 pub fn run(argv: &[String]) -> u8 {
-    let (cfg_arg, rest) = split_config(argv);
+    let (cfg_arg, rest) = match split_config(argv) {
+        Ok(parts) => parts,
+        Err(e) => {
+            eprintln!("config error: {e}");
+            return 2;
+        }
+    };
     let cfg_path = cfg_arg
         .clone()
         .map(PathBuf::from)
