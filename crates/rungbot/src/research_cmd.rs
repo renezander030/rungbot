@@ -92,6 +92,16 @@ pub fn load_theses(file: &Path) -> Result<Theses, ConfigError> {
 pub fn settings_from(node: Option<&Yaml>) -> Result<Settings, ConfigError> {
     let mut s = Settings::new(crate::state::default_research_dir());
     let Some(n) = node else { return Ok(s) };
+    if !n.is_null() && n.as_map().is_none() {
+        return cerr("`research` must be a mapping");
+    }
+    for key in ["llm", "search", "email", "notes"] {
+        if let Some(section) = n.get(key) {
+            if !section.is_null() && section.as_map().is_none() {
+                return cerr(format!("`research.{key}` must be a mapping"));
+            }
+        }
+    }
     if let Some(d) = path(n, "dir") {
         s.dir = d;
     }

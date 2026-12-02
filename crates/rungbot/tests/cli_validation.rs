@@ -144,3 +144,18 @@ fn nested_watch_sections_require_mappings() {
         assert!(f.check(&[]).status.success());
     }
 }
+
+#[test]
+fn research_pipeline_sections_require_mappings() {
+    let f = Fixture::new();
+    for section in ["llm", "search"] {
+        for value in ["1", "false", "[]"] {
+            f.config(&format!("research:\n  {section}: {value}\n"));
+            f.refused(f.research(), 2, &format!("research.{section}"));
+        }
+        f.config(&format!("research:\n  {section}: null\n"));
+        assert!(f.research().status.success());
+    }
+    f.config("research: 1\n");
+    f.refused(f.research(), 2, "research");
+}
