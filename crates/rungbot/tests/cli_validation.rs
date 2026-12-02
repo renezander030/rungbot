@@ -1,0 +1,78 @@
+//! Malformed arguments and configuration stop at the public process interface.
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rungbot-validation-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = Self(dir);
+        f.config("");
+        f
+    }
+
+    fn config(&self, prefix: &str) {
+        std::fs::write(
+            self.0.join("config.yaml"),
+            format!("{prefix}coins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n"),
+        )
+        .unwrap();
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rungbot"));
+        cmd.env_clear()
+            .current_dir(&self.0)
+            .env("HOME", &self.0)
+            .env("RUNGBOT_OFFLINE", "1")
+            .envs(env.iter().copied())
+            .args(args);
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
+        cmd.output().unwrap()
+    }
+
+    fn check(&self, env: &[(&str, &str)]) -> Output {
+        self.run(&["check", "--config", "config.yaml"], env)
+    }
+
+    fn research(&self) -> Output {
+        self.run(
+            &["research", "theses", "--example", "--config", "config.yaml"],
+            &[],
+        )
+    }
+
+    fn refused(&self, output: Output, code: i32, message: &str) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{stderr}");
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+        assert!(!self.0.join("state.json").exists());
+        assert!(!self.0.join(".local/state/rungbot").exists());
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn switches_refuse_attached_values() {
+    let f = Fixture::new();
+    for flag in ["--save=false", "--force=0", "--notify=no", "--json="] {
+        f.refused(f.run(&["check", "--config", "config.yaml", flag], &[]), 1, "does not take a value");
+    }
+    assert!(f.run(&["check", "--config", "config.yaml", "--json"], &[]).status.success());
+}

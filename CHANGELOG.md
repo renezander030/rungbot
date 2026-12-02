@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Refuse values attached to presence-only CLI switches so a false-looking value cannot activate them.
+
 ## 0.8.4
 
 - Fail health checks when the latest completion timestamp is in the future. Related health report: https://github.com/Niqnil/rustrade/issues/773.

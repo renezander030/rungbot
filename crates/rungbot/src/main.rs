@@ -159,12 +159,9 @@ impl Args {
                 }
                 return Err(format!("unexpected argument {arg:?}"));
             };
-            if let Some((k, v)) = bare.split_once('=') {
-                flags.insert(k.to_string(), v.to_string());
-                continue;
-            }
+            let key = bare.split_once('=').map_or(bare, |(k, _)| k);
             let takes_value = matches!(
-                bare,
+                key,
                 "config"
                     | "state"
                     | "prices"
@@ -191,6 +188,13 @@ impl Args {
                     | "variants"
                     | "sources"
             );
+            if let Some((k, v)) = bare.split_once('=') {
+                if KNOWN_FLAGS.contains(&k) && !takes_value {
+                    return Err(format!("--{k} does not take a value"));
+                }
+                flags.insert(k.to_string(), v.to_string());
+                continue;
+            }
             let value = if takes_value {
                 it.next()
                     .cloned()
