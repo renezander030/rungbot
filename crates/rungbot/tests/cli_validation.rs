@@ -131,3 +131,16 @@ fn research_config_option_requires_one_explicit_path() {
     }
     assert!(f.research().status.success());
 }
+
+#[test]
+fn nested_watch_sections_require_mappings() {
+    let f = Fixture::new();
+    for section in ["regime", "btc", "zone", "divergence"] {
+        for value in ["1", "false", "[]"] {
+            f.config(&format!("watch:\n  {section}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("watch.{section}"));
+        }
+        f.config(&format!("watch:\n  {section}: null\n"));
+        assert!(f.check(&[]).status.success());
+    }
+}

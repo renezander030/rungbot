@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Refuse scalar nested watcher sections instead of silently using defaults.
 - Validate the research configuration path before stage dispatch.
 - Refuse ambiguous duplicate CLI option assignments.
 - Refuse missing and blank CLI option values.

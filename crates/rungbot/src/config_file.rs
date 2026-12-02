@@ -237,6 +237,13 @@ fn watch_from(node: Option<&Yaml>) -> Result<WatchConfig, ConfigError> {
     if n.as_map().is_none() {
         return err("`watch` must be a mapping");
     }
+    for key in ["regime", "btc", "zone", "divergence"] {
+        if let Some(section) = n.get(key) {
+            if !section.is_null() && section.as_map().is_none() {
+                return err(format!("`watch.{key}` must be a mapping"));
+            }
+        }
+    }
     let path = |k: &str| text(n.get(k)).map(|p| expand(&p));
     w.state_dir = path("state_dir");
     w.journal = path("journal");
