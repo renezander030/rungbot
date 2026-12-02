@@ -192,3 +192,16 @@ fn regime_environment_values_preserve_numeric_contracts() {
         .status
         .success());
 }
+
+#[test]
+fn llm_timeout_is_a_representable_positive_whole_duration() {
+    let f = Fixture::new();
+    for value in ["inf", "NaN", "-1", "0", "1.5", "1e100"] {
+        f.config(&format!(
+            "research:\n  llm:\n    command: unused\n    timeout_s: {value}\n"
+        ));
+        f.refused(f.research(), 2, "timeout_s");
+    }
+    f.config("research:\n  llm:\n    command: unused\n    timeout_s: 30\n");
+    assert!(f.research().status.success());
+}

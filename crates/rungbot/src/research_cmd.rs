@@ -120,8 +120,12 @@ pub fn settings_from(node: Option<&Yaml>) -> Result<Settings, ConfigError> {
                 .unwrap_or(DEFAULT_MAX_BUDGET_USD);
             let mut c = LlmCommand::new(&cmd, &flag, cap).map_err(ConfigError)?;
             if let Some(t) = number(llm, "timeout_s", "research.llm.timeout_s")? {
-                if t.is_nan() || t < 1.0 {
-                    return cerr("`research.llm.timeout_s` must be at least 1");
+                if !t.is_finite()
+                    || t < 1.0
+                    || t.fract() != 0.0
+                    || t >= 2.0_f64.powi(u64::BITS as i32)
+                {
+                    return cerr("`research.llm.timeout_s` must be a positive whole number of seconds fitting u64");
                 }
                 c.timeout_s = t as u64;
             }

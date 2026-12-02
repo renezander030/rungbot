@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.5
 
+- Refuse nonfinite fractional and oversized model timeouts.
 - Apply finite and integer validation to environment overrides.
 - Refuse fractional and out-of-range research counts.
 - Validate nested research sections before constructing clients.
