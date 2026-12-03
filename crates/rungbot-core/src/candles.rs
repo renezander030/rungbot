@@ -21,7 +21,7 @@ pub enum Shape {
     Ohlc,
     /// `[date, price, ...]`.
     Price,
-    /// `[date, open, high, low, close, ...]`, or a shorter `[date, price, ...]` row.
+    /// `[date, open, high, low, close, ...]`, or a `[date, price]` row.
     OhlcOrPrice,
 }
 
@@ -85,7 +85,8 @@ pub fn check(rows: Option<&[Option<Row<'_>>]>, shape: Shape) -> Result<(), Fault
         let ohlc = match shape {
             Shape::Ohlc => true,
             Shape::Price => false,
-            Shape::OhlcOrPrice => row.values.len() >= 4,
+            // a price row is exactly `[date, price]`; anything longer is a candle
+            Shape::OhlcOrPrice => row.values.len() != 1,
         };
         let width = if ohlc { 4 } else { 1 };
         if row.values.len() < width {
@@ -192,6 +193,12 @@ mod tests {
             fault(&[row("2020-01-01", &[10.0])], Shape::Ohlc),
             "row 1: incomplete candle row"
         );
+        for short in [&[10.0, 12.0][..], &[10.0, 12.0, 9.0][..]] {
+            assert_eq!(
+                fault(&[row("2020-01-01", short)], Shape::OhlcOrPrice),
+                "row 1: incomplete candle row"
+            );
+        }
         let mut no_date = ok.clone().unwrap();
         no_date.date = None;
         assert_eq!(

@@ -412,8 +412,9 @@ fn btc_top(coinmetrics: &str, fng: &str) -> (Fixture, Output) {
 #[test]
 fn replay_refuses_malformed_history_and_sentiment_caches() {
     let cm_ok = r#"[{"time":"2010-07-18T00:00:00Z","PriceUSD":"0.5"},{"time":"2010-07-19T00:00:00Z","PriceUSD":null},{"time":"2010-07-20T00:00:00Z","PriceUSD":"0.6"}]"#;
+    // 0 is a valid index value (extreme fear)
     let fng_ok =
-        r#"[{"timestamp":"1555200000","value":"40"},{"timestamp":"1555113600","value":"41"}]"#;
+        r#"[{"timestamp":"1555200000","value":"40"},{"timestamp":"1555113600","value":"0"}]"#;
     for (cm, fng, fault) in [
         ("{}", fng_ok, "coinmetrics:btc_priceusd"),
         ("[]", fng_ok, "no priced rows"),

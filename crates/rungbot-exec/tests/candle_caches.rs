@@ -100,10 +100,6 @@ fn fill_odds_refuses_each_malformed_cache_naming_file_and_fault() {
 #[test]
 fn dashboard_refuses_each_malformed_cache_naming_file_and_fault() {
     for (raw, fault) in MALFORMED {
-        if fault.ends_with("incomplete candle row") {
-            // an `ohlc` source may hold a shorter `[date, price]` row: that one is valid
-            continue;
-        }
         let dir = Dir::new();
         let p = dir.cache(raw);
         let err = scenarios::load_series(&dir.dash(), "AAA").unwrap_err();
@@ -126,6 +122,11 @@ fn a_valid_cache_reads_as_before() {
     assert_eq!(s.days, vec![18_262, 18_263]);
     assert_eq!(s.low, vec![9.0, 10.0]);
     assert_eq!(s.close, vec![11.0, 12.0]);
+
+    // an `ohlc` source may still hold a `[date, price]` row
+    dir.cache(r#"[["2020-01-01",10],["2020-01-02",10,12,9,11]]"#);
+    let s = scenarios::load_series(&dir.dash(), "AAA").unwrap();
+    assert_eq!(s.low, vec![10.0, 9.0]);
 
     // no cache at all is still an empty history, not an error
     let empty = Dir::new();
