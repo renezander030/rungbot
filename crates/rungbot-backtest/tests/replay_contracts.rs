@@ -113,3 +113,33 @@ fn trailing_stop_reports_the_absolute_date_at_the_inclusive_window_end() {
     }
     assert!(stop(stops, 50).get("exit").unwrap().is_none());
 }
+
+/// The candle caches the golden replays read meet the cache contract the CLI checks
+/// before a replay, so a valid cache reads exactly as before.
+#[test]
+fn golden_candle_caches_meet_the_cache_contract() {
+    use rungbot_core::candles::{check, Row, Shape};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/candles");
+    for (file, shape) in [
+        ("binance_BTCUSDT.json", Shape::Ohlc),
+        ("binance_FETUSDT.json", Shape::Ohlc),
+        ("binance_OSMOUSDT.json", Shape::Ohlc),
+        ("gate_FET_USDT.json", Shape::Ohlc),
+        ("llama_osmosis.json", Shape::Price),
+    ] {
+        let v =
+            rungbot_backtest::py::loads(&std::fs::read_to_string(dir.join(file)).unwrap()).unwrap();
+        let rows: Vec<Option<Row<'_>>> = v
+            .as_list()
+            .iter()
+            .map(|r| {
+                let items = r.as_list();
+                Some(Row {
+                    date: items.first().and_then(Py::as_str),
+                    values: items.iter().skip(1).map(Py::as_f64).collect(),
+                })
+            })
+            .collect();
+        assert_eq!(check(Some(&rows), shape), Ok(()), "{file}");
+    }
+}

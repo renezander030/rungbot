@@ -360,3 +360,118 @@ fn duplicate_yaml_keys_are_refused_at_the_input_line() {
         fixture.assert_error(fixture.check(), 2, "duplicate key");
     }
 }
+
+#[test]
+fn replay_names_the_cache_file_and_refuses_duplicate_dates() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "cache/candles/binance_AAAUSD.json",
+        r#"[["2020-01-01",10,12,9,11],["2020-01-01",10,12,9,11]]"#,
+    );
+    let out = fixture.replay();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(stderr.contains("binance_AAAUSD.json"), "{stderr}");
+    fixture.assert_error(out, 1, "row 2: duplicate date");
+}
+
+/// `btc-top` over a valid synthetic candle cache, with the given long-history and
+/// Fear & Greed caches.
+fn btc_top(coinmetrics: &str, fng: &str) -> (Fixture, Output) {
+    let fixture = Fixture::new();
+    let rows: Vec<_> = (0..40)
+        .map(|day| {
+            serde_json::json!([
+                rungbot_backtest::replay::data::day_str(18_000 + day),
+                100,
+                101,
+                99,
+                100
+            ])
+        })
+        .collect();
+    fixture.write(
+        "cache/candles/binance_AAAUSD.json",
+        &serde_json::to_string(&rows).unwrap(),
+    );
+    fixture.write("cache/candles/coinmetrics_btc_priceusd.json", coinmetrics);
+    fixture.write("cache/candles/fng_history.json", fng);
+    let out = fixture.run(&[
+        "backtest",
+        "replay",
+        "btc-top",
+        "--study",
+        "study.json",
+        "--cache-dir",
+        "cache",
+        "--out",
+        "out",
+    ]);
+    (fixture, out)
+}
+
+#[test]
+fn replay_refuses_malformed_history_and_sentiment_caches() {
+    let cm_ok = r#"[{"time":"2010-07-18T00:00:00Z","PriceUSD":"0.5"},{"time":"2010-07-19T00:00:00Z","PriceUSD":null},{"time":"2010-07-20T00:00:00Z","PriceUSD":"0.6"}]"#;
+    // 0 is a valid index value (extreme fear)
+    let fng_ok =
+        r#"[{"timestamp":"1555200000","value":"40"},{"timestamp":"1555113600","value":"0"}]"#;
+    for (cm, fng, fault) in [
+        ("{}", fng_ok, "coinmetrics:btc_priceusd"),
+        ("[]", fng_ok, "no priced rows"),
+        (r#"[7]"#, fng_ok, "row 1: a row must be an object"),
+        (
+            r#"[{"time":"2010-07-19","PriceUSD":"1"},{"time":"2010-07-18","PriceUSD":"1"}]"#,
+            fng_ok,
+            "row 2: dates must rise in time",
+        ),
+        (
+            r#"[{"time":"2010-07-18","PriceUSD":"1"},{"time":"2010-07-18","PriceUSD":"2"}]"#,
+            fng_ok,
+            "row 2: duplicate date",
+        ),
+        (
+            r#"[{"time":"2010-07-18","PriceUSD":"x"}]"#,
+            fng_ok,
+            "row 1: prices must be numbers",
+        ),
+        (
+            r#"[{"time":"2010-07-18","PriceUSD":"nan"}]"#,
+            fng_ok,
+            "row 1: prices must be finite and positive",
+        ),
+        (
+            r#"[{"time":"bad","PriceUSD":"1"}]"#,
+            fng_ok,
+            "row 1: date must be a valid YYYY-MM-DD",
+        ),
+        (cm_ok, "{}", "fng:history"),
+        (cm_ok, "[]", "fng:history"),
+        (
+            cm_ok,
+            r#"[{"value":"40"}]"#,
+            "row 1: a row needs `timestamp` and `value`",
+        ),
+        (
+            cm_ok,
+            r#"[{"timestamp":"x","value":"40"}]"#,
+            "row 1: `timestamp` and `value` must be numbers",
+        ),
+        (
+            cm_ok,
+            r#"[{"timestamp":"1555200000","value":"inf"}]"#,
+            "row 1: `timestamp` and `value` must be finite",
+        ),
+        (
+            cm_ok,
+            r#"[{"timestamp":"1555200000","value":"40"},{"timestamp":"1555200000","value":"41"}]"#,
+            "row 2: duplicate timestamp",
+        ),
+    ] {
+        let (fixture, out) = btc_top(cm, fng);
+        fixture.assert_error(out, 1, fault);
+    }
+    // valid caches pass the checks and reach the analysis
+    let (_fixture, out) = btc_top(cm_ok, fng_ok);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("candle cache"), "{stderr}");
+}

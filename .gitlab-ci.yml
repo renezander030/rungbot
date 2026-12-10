@@ -1,0 +1,37 @@
+# Every merge request runs the tests.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - when: always
+
+default:
+  timeout: 10 minutes
+  before_script:
+    - if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+    - export CARGO_TARGET_DIR="$HOME/.cache/gitlab-ci/$CI_PROJECT_PATH_SLUG/target"
+    - cargo --version
+    - cargo fetch --locked
+
+variables:
+  RUNGBOT_OFFLINE: "1"
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_BUILD_JOBS: "2"
+
+fmt:
+  script:
+    - cargo fmt --all -- --check
+
+clippy:
+  script:
+    - cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+
+test:
+  script:
+    - cargo test --locked --offline --workspace --all-features -- --test-threads=2
+
+wasm:
+  script:
+    - cargo build --locked --offline -p rungbot-core --target wasm32-unknown-unknown --release

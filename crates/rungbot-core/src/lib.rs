@@ -34,6 +34,7 @@
 #![deny(clippy::all)]
 
 pub mod analyze;
+pub mod candles;
 pub mod config;
 pub mod decisions;
 pub mod deploy;
