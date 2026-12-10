@@ -1,0 +1,207 @@
+//! Malformed arguments and configuration stop at the public process interface.
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rungbot-validation-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = Self(dir);
+        f.config("");
+        f
+    }
+
+    fn config(&self, prefix: &str) {
+        std::fs::write(
+            self.0.join("config.yaml"),
+            format!("{prefix}coins:\n  AAA:\n    venue: binance\n    pair: AAAUSD\n"),
+        )
+        .unwrap();
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rungbot"));
+        cmd.env_clear()
+            .current_dir(&self.0)
+            .env("HOME", &self.0)
+            .env("RUNGBOT_OFFLINE", "1")
+            .envs(env.iter().copied())
+            .args(args);
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
+        cmd.output().unwrap()
+    }
+
+    fn check(&self, env: &[(&str, &str)]) -> Output {
+        self.run(&["check", "--config", "config.yaml"], env)
+    }
+
+    fn research(&self) -> Output {
+        self.run(
+            &["research", "theses", "--example", "--config", "config.yaml"],
+            &[],
+        )
+    }
+
+    fn refused(&self, output: Output, code: i32, message: &str) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{stderr}");
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+        assert!(!self.0.join("state.json").exists());
+        assert!(!self.0.join(".local/state/rungbot").exists());
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn switches_refuse_attached_values() {
+    let f = Fixture::new();
+    for flag in ["--save=false", "--force=0", "--notify=no", "--json="] {
+        f.refused(
+            f.run(&["check", "--config", "config.yaml", flag], &[]),
+            1,
+            "does not take a value",
+        );
+    }
+    assert!(f
+        .run(&["check", "--config", "config.yaml", "--json"], &[])
+        .status
+        .success());
+}
+
+#[test]
+fn valued_options_refuse_missing_or_blank_values() {
+    let f = Fixture::new();
+    for args in [
+        vec!["check", "--config", "--json"],
+        vec!["check", "--config="],
+        vec!["check", "--config", "  "],
+        vec!["check", "--state", "-H"],
+    ] {
+        f.refused(f.run(&args, &[]), 1, "needs a value");
+    }
+    assert!(f.check(&[]).status.success());
+}
+
+#[test]
+fn valued_options_refuse_duplicate_assignments() {
+    let f = Fixture::new();
+    for args in [
+        vec!["check", "--config", "config.yaml", "--config=config.yaml"],
+        vec!["check", "--config=config.yaml", "--state=x", "--state", "y"],
+    ] {
+        f.refused(f.run(&args, &[]), 1, "specified more than once");
+    }
+    assert!(f
+        .run(
+            &["check", "--config", "config.yaml", "--json", "--json"],
+            &[]
+        )
+        .status
+        .success());
+}
+
+#[test]
+fn research_config_option_requires_one_explicit_path() {
+    let f = Fixture::new();
+    for extra in [
+        vec!["--config"],
+        vec!["--config="],
+        vec!["--config", "--help"],
+        vec!["--config", "config.yaml", "--config=config.yaml"],
+    ] {
+        let mut args = vec!["research", "theses", "--example"];
+        args.extend(extra);
+        f.refused(f.run(&args, &[]), 2, "--config");
+    }
+    assert!(f.research().status.success());
+}
+
+#[test]
+fn nested_watch_sections_require_mappings() {
+    let f = Fixture::new();
+    for section in ["regime", "btc", "zone", "divergence"] {
+        for value in ["1", "false", "[]"] {
+            f.config(&format!("watch:\n  {section}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("watch.{section}"));
+        }
+        f.config(&format!("watch:\n  {section}: null\n"));
+        assert!(f.check(&[]).status.success());
+    }
+}
+
+#[test]
+fn research_pipeline_sections_require_mappings() {
+    let f = Fixture::new();
+    for section in ["llm", "search"] {
+        for value in ["1", "false", "[]"] {
+            f.config(&format!("research:\n  {section}: {value}\n"));
+            f.refused(f.research(), 2, &format!("research.{section}"));
+        }
+        f.config(&format!("research:\n  {section}: null\n"));
+        assert!(f.research().status.success());
+    }
+    f.config("research: 1\n");
+    f.refused(f.research(), 2, "research");
+}
+
+#[test]
+fn research_counts_are_nonnegative_representable_integers() {
+    let f = Fixture::new();
+    for key in ["min_rank", "max_rank", "limit"] {
+        for value in ["-1", "0.5", "1e100"] {
+            f.config(&format!("research:\n  {key}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("research.{key}"));
+        }
+    }
+    f.config("research:\n  min_rank: 0\n  max_rank: 4294967295\n  limit: 0\n");
+    assert!(f.check(&[]).status.success());
+}
+
+#[test]
+fn regime_environment_values_preserve_numeric_contracts() {
+    let f = Fixture::new();
+    for key in ["RUN_MIN_SIGNALS", "RUN_RET30_MIN"] {
+        for value in ["NaN", "inf", "-inf"] {
+            f.refused(f.check(&[(key, value)]), 2, key);
+        }
+    }
+    for value in ["0", "5", "1.5", "-1"] {
+        f.refused(f.check(&[("RUN_MIN_SIGNALS", value)]), 2, "RUN_MIN_SIGNALS");
+    }
+    f.config("regime:\n  run_min_signals: 1.5\n");
+    f.refused(f.check(&[]), 2, "run_min_signals");
+    f.config("");
+    assert!(f
+        .check(&[("RUN_MIN_SIGNALS", "4"), ("RUN_RET30_MIN", "-0.1")])
+        .status
+        .success());
+}
+
+#[test]
+fn llm_timeout_is_a_representable_positive_whole_duration() {
+    let f = Fixture::new();
+    for value in ["inf", "NaN", "-1", "0", "1.5", "1e100"] {
+        f.config(&format!(
+            "research:\n  llm:\n    command: unused\n    timeout_s: {value}\n"
+        ));
+        f.refused(f.research(), 2, "timeout_s");
+    }
+    f.config("research:\n  llm:\n    command: unused\n    timeout_s: 30\n");
+    assert!(f.research().status.success());
+}

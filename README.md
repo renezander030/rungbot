@@ -79,6 +79,11 @@ Rust 1.85+. No system dependencies.
 
 ## Commands
 
+Options that require a value accept `--name value` or `--name=value`, once per option.
+A missing or blank value is an error. Presence-only switches take no value: omit a switch
+to leave it off. Nested configuration sections must be mappings; integer fields and
+timeouts reject fractional or out-of-range values before a command runs.
+
 | | |
 |---|---|
 | `rungbot plan` | what would I do right now? `--save` advances the ladder |
