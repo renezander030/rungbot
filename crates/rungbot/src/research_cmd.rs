@@ -92,6 +92,16 @@ pub fn load_theses(file: &Path) -> Result<Theses, ConfigError> {
 pub fn settings_from(node: Option<&Yaml>) -> Result<Settings, ConfigError> {
     let mut s = Settings::new(crate::state::default_research_dir());
     let Some(n) = node else { return Ok(s) };
+    if !n.is_null() && n.as_map().is_none() {
+        return cerr("`research` must be a mapping");
+    }
+    for key in ["llm", "search", "email", "notes"] {
+        if let Some(section) = n.get(key) {
+            if !section.is_null() && section.as_map().is_none() {
+                return cerr(format!("`research.{key}` must be a mapping"));
+            }
+        }
+    }
     if let Some(d) = path(n, "dir") {
         s.dir = d;
     }
@@ -110,8 +120,12 @@ pub fn settings_from(node: Option<&Yaml>) -> Result<Settings, ConfigError> {
                 .unwrap_or(DEFAULT_MAX_BUDGET_USD);
             let mut c = LlmCommand::new(&cmd, &flag, cap).map_err(ConfigError)?;
             if let Some(t) = number(llm, "timeout_s", "research.llm.timeout_s")? {
-                if t.is_nan() || t < 1.0 {
-                    return cerr("`research.llm.timeout_s` must be at least 1");
+                if !t.is_finite()
+                    || t < 1.0
+                    || t.fract() != 0.0
+                    || t >= 2.0_f64.powi(u64::BITS as i32)
+                {
+                    return cerr("`research.llm.timeout_s` must be a positive whole number of seconds fitting u64");
                 }
                 c.timeout_s = t as u64;
             }
@@ -168,24 +182,44 @@ pub fn settings_from(node: Option<&Yaml>) -> Result<Settings, ConfigError> {
 }
 
 /// Pull `--config PATH` out of the research arguments; the rest go to the stage.
-fn split_config(argv: &[String]) -> (Option<String>, Vec<String>) {
+fn split_config(argv: &[String]) -> Result<(Option<String>, Vec<String>), String> {
     let (mut cfg, mut rest) = (None, Vec::new());
     let mut it = argv.iter();
     while let Some(a) = it.next() {
-        if a == "--config" {
-            cfg = it.next().cloned();
-        } else if let Some(p) = a.strip_prefix("--config=") {
-            cfg = Some(p.to_string());
+        let value = if a == "--config" {
+            Some(
+                it.next()
+                    .filter(|v| !v.starts_with("--") && !matches!(v.as_str(), "-h" | "-H"))
+                    .ok_or_else(|| "--config needs a value".to_string())?
+                    .as_str(),
+            )
+        } else {
+            a.strip_prefix("--config=")
+        };
+        if let Some(value) = value {
+            if value.trim().is_empty() {
+                return Err("--config needs a value".into());
+            }
+            if cfg.is_some() {
+                return Err("--config specified more than once".into());
+            }
+            cfg = Some(value.to_string());
         } else {
             rest.push(a.clone());
         }
     }
-    (cfg, rest)
+    Ok((cfg, rest))
 }
 
 /// `rungbot research <stage> ...`. Returns the exit code.
 pub fn run(argv: &[String]) -> u8 {
-    let (cfg_arg, rest) = split_config(argv);
+    let (cfg_arg, rest) = match split_config(argv) {
+        Ok(parts) => parts,
+        Err(e) => {
+            eprintln!("config error: {e}");
+            return 2;
+        }
+    };
     let cfg_path = cfg_arg
         .clone()
         .map(PathBuf::from)

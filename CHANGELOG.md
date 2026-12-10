@@ -4,6 +4,18 @@
 
 - Check every replay candle cache (ohlc, price, coinmetrics, Fear & Greed) against one contract before it is indexed or used, in the backtest replays, fill odds and dashboard scenarios; a malformed cache is refused with its file and first fault.
 
+## 0.8.5
+
+- Refuse nonfinite fractional and oversized model timeouts.
+- Apply finite and integer validation to environment overrides.
+- Refuse fractional and out-of-range research counts.
+- Validate nested research sections before constructing clients.
+- Refuse scalar nested watcher sections instead of silently using defaults.
+- Validate the research configuration path before stage dispatch.
+- Refuse ambiguous duplicate CLI option assignments.
+- Refuse missing and blank CLI option values.
+- Refuse values attached to presence-only CLI switches so a false-looking value cannot activate them.
+
 ## 0.8.4
 
 - Fail health checks when the latest completion timestamp is in the future. Related health report: https://github.com/Niqnil/rustrade/issues/773.

@@ -175,13 +175,13 @@ fn screen_from(node: Option<&Yaml>) -> Result<ScreenConfig, ConfigError> {
         "fee_floor_30d"     => fee_floor_30d,
     }
     if let Some(v) = n.get("min_rank") {
-        s.min_rank = number(v, "research.min_rank")? as u32;
+        s.min_rank = unsigned_integer(v, "research.min_rank", u32::BITS)? as u32;
     }
     if let Some(v) = n.get("max_rank") {
-        s.max_rank = number(v, "research.max_rank")? as u32;
+        s.max_rank = unsigned_integer(v, "research.max_rank", u32::BITS)? as u32;
     }
     if let Some(v) = n.get("limit") {
-        s.limit = number(v, "research.limit")? as usize;
+        s.limit = unsigned_integer(v, "research.limit", usize::BITS)? as usize;
     }
     if s.min_drawdown_pct > s.max_drawdown_pct {
         return err("`research.min_drawdown_pct` cannot exceed max_drawdown_pct");
@@ -197,8 +197,8 @@ fn regime_from(node: Option<&Yaml>) -> Result<RegimeConfig, ConfigError> {
     let Some(n) = node else { return Ok(r) };
     if let Some(v) = n.get("run_min_signals") {
         let x = number(v, "regime.run_min_signals")?;
-        if !(1.0..=4.0).contains(&x) {
-            return err("`regime.run_min_signals` must be between 1 and 4");
+        if !(1.0..=4.0).contains(&x) || x.fract() != 0.0 {
+            return err("`regime.run_min_signals` must be a whole number between 1 and 4");
         }
         r.run_min_signals = x as usize;
     }
@@ -216,7 +216,13 @@ fn regime_env(mut r: RegimeConfig) -> Result<RegimeConfig, ConfigError> {
                 .trim()
                 .parse()
                 .map_err(|e| ConfigError(format!("{key}: {e}")))?;
+            if !x.is_finite() {
+                return err(format!("{key} must be a finite number"));
+            }
             if is_min {
+                if !(1.0..=4.0).contains(&x) || x.fract() != 0.0 {
+                    return err(format!("{key} must be a whole number between 1 and 4"));
+                }
                 r.run_min_signals = x as usize;
             } else {
                 r.run_ret30_min = x;
@@ -236,6 +242,13 @@ fn watch_from(node: Option<&Yaml>) -> Result<WatchConfig, ConfigError> {
     let Some(n) = node else { return Ok(w) };
     if n.as_map().is_none() {
         return err("`watch` must be a mapping");
+    }
+    for key in ["regime", "btc", "zone", "divergence"] {
+        if let Some(section) = n.get(key) {
+            if !section.is_null() && section.as_map().is_none() {
+                return err(format!("`watch.{key}` must be a mapping"));
+            }
+        }
     }
     let path = |k: &str| text(n.get(k)).map(|p| expand(&p));
     w.state_dir = path("state_dir");
@@ -518,6 +531,14 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
         b.windows = ws.iter().map(|w| *w as i64).collect();
     }
     Ok(b)
+}
+
+fn unsigned_integer(node: &Yaml, what: &str, bits: u32) -> Result<f64, ConfigError> {
+    let value = number(node, what)?;
+    if value < 0.0 || value.fract() != 0.0 || value >= 2.0_f64.powi(bits as i32) {
+        return err(format!("`{what}` must be a nonnegative {bits}-bit integer"));
+    }
+    Ok(value)
 }
 
 fn number(node: &Yaml, what: &str) -> Result<f64, ConfigError> {
