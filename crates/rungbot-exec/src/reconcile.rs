@@ -442,6 +442,57 @@ mod tests {
     }
 
     #[test]
+    fn poll_errors_preserve_open_orders_across_restart_and_recovery() {
+        for status in crate::journal::OPEN {
+            let v = Scripted::new(vec![
+                timeout(),
+                timeout(),
+                resting(),
+                Ok(ParsedOrder {
+                    order_id: "o1".into(),
+                    filled: true,
+                    base_qty: Some(2.0),
+                    quote: 4.0,
+                    avg_price: Some(2.0),
+                    ..Default::default()
+                }),
+            ]);
+            let mut j = journal();
+            let o = j.orders.get_mut("c1").unwrap();
+            o.status = status.into();
+            o.part_base = Some(1.0);
+            o.part_quote = Some(2.0);
+            let before = o.clone();
+
+            let failed = reconcile(&mut j, &Only(&v), 1.0);
+            assert!(failed.changed);
+            assert!(failed.filled.is_empty());
+            assert!(failed.adopted.is_empty());
+            let mut expected = before;
+            expected.last_error = Some(TIMEOUT.into());
+            assert_eq!(j.orders["c1"], expected);
+
+            // The next process must still find and poll this row after saving the error.
+            let saved = serde_json::to_string(&j).unwrap();
+            j = serde_json::from_str(&saved).unwrap();
+            assert_eq!(j.open_orders(None), vec![&expected]);
+            let recovered = reconcile(&mut j, &Only(&v), 2.0);
+            assert!(recovered.filled.is_empty());
+            assert!(j.orders["c1"].is_open());
+            assert_eq!(j.orders["c1"].last_error, None);
+            assert_eq!(j.orders["c1"].part_base, Some(1.0));
+
+            let filled = reconcile(&mut j, &Only(&v), 3.0);
+            assert_eq!(filled.filled.len(), 1);
+            assert_eq!(filled.filled[0].client_id, "c1");
+            assert_eq!(filled.filled[0].filled_base, Some(2.0));
+            assert!(j.open_orders(None).is_empty());
+            assert!(reconcile(&mut j, &Only(&v), 4.0).filled.is_empty());
+            assert_eq!(*v.reads.borrow(), 4);
+        }
+    }
+
+    #[test]
     fn a_refused_request_is_not_asked_again() {
         let refused = "GET /api/v4/spot/orders/o1 -> 417 ";
         let v = Scripted::new(vec![Err(VenueError::new("gate", Some(417), refused))]);
