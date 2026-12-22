@@ -393,9 +393,12 @@ fn str_list(node: Option<&Yaml>) -> Vec<String> {
 }
 
 fn num_list(node: Option<&Yaml>, what: &str) -> Result<Option<Vec<f64>>, ConfigError> {
-    let Some(v) = node.and_then(|v| v.as_str()) else {
+    let Some(node) = node.filter(|v| !v.is_null()) else {
         return Ok(None);
     };
+    let v = node.as_str().ok_or_else(|| {
+        ConfigError(format!("`{what}` must be a comma-separated number list"))
+    })?;
     let mut out = Vec::new();
     for part in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
         out.push(

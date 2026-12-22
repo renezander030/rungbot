@@ -69,6 +69,19 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn backtest_windows_refuse_unsupported_shapes() {
+    let f = Fixture::new();
+    for spec in ["windows: []", "windows: {}", "windows:\n    unexpected: 1"] {
+        f.config(&format!("backtest:\n  {spec}\n"));
+        f.refused(f.check(&[]), 2, "backtest.windows");
+    }
+    for value in ["null", "28,90,180", "28"] {
+        f.config(&format!("backtest:\n  windows: {value}\n"));
+        assert!(f.check(&[]).status.success());
+    }
+}
+
+#[test]
 fn watcher_environment_counts_preserve_integer_domains() {
     let f = Fixture::new();
     for key in ["REGIME_HIST_DAYS", "REGIME_CONFIRM_DAYS", "ZONE_ALT_RUN_TRIPWIRE"] {
