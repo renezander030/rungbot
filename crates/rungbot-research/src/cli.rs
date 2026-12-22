@@ -138,6 +138,10 @@ impl Flags {
                 positional.push(a.clone());
                 continue;
             };
+            let key = bare.split_once('=').map_or(bare, |(k, _)| k);
+            if valued.contains(&key) && flags.iter().any(|(k, _)| k == key) {
+                return Err(format!("--{key} specified more than once"));
+            }
             if let Some((k, v)) = bare.split_once('=') {
                 if matches!(k, "json" | "example" | "commit" | "refresh" | "no-synth") {
                     return Err(format!("--{k} does not take a value"));

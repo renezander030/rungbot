@@ -69,6 +69,22 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn research_options_refuse_duplicate_assignments() {
+    let f = Fixture::new();
+    for extra in [
+        vec!["--dir", "first", "--dir=second"],
+        vec!["--today=2026-01-01", "--today", "2026-01-02"],
+    ] {
+        let mut args = vec!["research", "theses", "--example", "--config", "config.yaml"];
+        args.extend(extra);
+        f.refused(f.run(&args, &[]), 2, "specified more than once");
+    }
+    assert!(f
+        .run(&["research", "theses", "--example", "--example", "--config", "config.yaml"], &[])
+        .status.success());
+}
+
+#[test]
 fn research_options_refuse_missing_or_blank_values() {
     let f = Fixture::new();
     for extra in [

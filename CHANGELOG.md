@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse duplicate research value-option assignments. [CLI contract](https://github.com/renezander030/rungbot/pull/33).
+
 - Refuse missing and blank research option values before dispatch. [CLI contract](https://github.com/renezander030/rungbot/pull/33).
 
 - Refuse values attached to research switches. [CLI contract](https://github.com/renezander030/rungbot/pull/33).
