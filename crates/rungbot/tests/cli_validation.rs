@@ -69,6 +69,23 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn research_options_refuse_missing_or_blank_values() {
+    let f = Fixture::new();
+    for extra in [
+        vec!["--dir"],
+        vec!["--dir="],
+        vec!["--dir", "  "],
+        vec!["--dir", "--example"],
+        vec!["--today", "--example"],
+    ] {
+        let mut args = vec!["research", "theses", "--config", "config.yaml"];
+        args.extend(extra);
+        f.refused(f.run(&args, &[]), 2, "needs a value");
+    }
+    assert!(f.research().status.success());
+}
+
+#[test]
 fn research_switches_refuse_attached_values() {
     let f = Fixture::new();
     for (stage, flag) in [

@@ -142,9 +142,15 @@ impl Flags {
                 if matches!(k, "json" | "example" | "commit" | "refresh" | "no-synth") {
                     return Err(format!("--{k} does not take a value"));
                 }
+                if valued.contains(&k) && v.trim().is_empty() {
+                    return Err(format!("--{k} needs a value"));
+                }
                 flags.push((k.to_string(), v.to_string()));
             } else if valued.contains(&bare) {
-                let v = it.next().ok_or_else(|| format!("--{bare} needs a value"))?;
+                let v = it
+                    .next()
+                    .filter(|v| !v.trim().is_empty() && !v.starts_with("--"))
+                    .ok_or_else(|| format!("--{bare} needs a value"))?;
                 flags.push((bare.to_string(), v.clone()));
             } else {
                 flags.push((bare.to_string(), "1".into()));
