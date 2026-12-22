@@ -69,6 +69,21 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn backtest_boolean_refuses_malformed_values() {
+    let f = Fixture::new();
+    for value in ["flase", "2", "[]", "{}", "null", "''"] {
+        f.config(&format!("backtest:\n  percoin: {value}\n"));
+        f.refused(f.check(&[]), 2, "backtest.percoin");
+    }
+    for value in [
+        "true", "false", "on", "off", "yes", "no", "1", "0", "' y '", "' n '",
+    ] {
+        f.config(&format!("backtest:\n  percoin: {value}\n"));
+        assert!(f.check(&[]).status.success());
+    }
+}
+
+#[test]
 fn backtest_windows_refuse_unsupported_shapes() {
     let f = Fixture::new();
     for spec in ["windows: []", "windows: {}", "windows:\n    unexpected: 1"] {
@@ -84,7 +99,11 @@ fn backtest_windows_refuse_unsupported_shapes() {
 #[test]
 fn watcher_environment_counts_preserve_integer_domains() {
     let f = Fixture::new();
-    for key in ["REGIME_HIST_DAYS", "REGIME_CONFIRM_DAYS", "ZONE_ALT_RUN_TRIPWIRE"] {
+    for key in [
+        "REGIME_HIST_DAYS",
+        "REGIME_CONFIRM_DAYS",
+        "ZONE_ALT_RUN_TRIPWIRE",
+    ] {
         for value in ["1.5", "1e100", "-1e100"] {
             f.refused(f.check(&[(key, value)]), 2, key);
         }
@@ -92,18 +111,40 @@ fn watcher_environment_counts_preserve_integer_domains() {
             assert!(f.check(&[(key, value)]).status.success());
         }
     }
-    f.refused(f.check(&[("REGIME_HIST_DAYS", "-1")]), 2, "REGIME_HIST_DAYS");
-    assert!(f.check(&[("REGIME_CONFIRM_DAYS", "-1"), ("ZONE_ALT_RUN_TRIPWIRE", "-1")]).status.success());
+    f.refused(
+        f.check(&[("REGIME_HIST_DAYS", "-1")]),
+        2,
+        "REGIME_HIST_DAYS",
+    );
+    assert!(f
+        .check(&[
+            ("REGIME_CONFIRM_DAYS", "-1"),
+            ("ZONE_ALT_RUN_TRIPWIRE", "-1")
+        ])
+        .status
+        .success());
     assert!(f.check(&[("REGIME_TTL_H", "0.5")]).status.success());
 }
 
 #[test]
 fn watcher_environment_numbers_must_be_finite() {
     let f = Fixture::new();
-    for key in ["REGIME_TTL_H", "REGIME_HIST_TTL_H", "REGIME_HIST_DAYS", "REGIME_CONFIRM_DAYS",
-        "BTC_ALERT_USD", "BTC_WARN_USD", "ZONE_STALE_DAYS", "ZONE_STALE_EXTRA_PP",
-        "DEPLOY_MIN_USD", "ZONE_ALT_RUN_TRIPWIRE", "ZONE_BOOK_STALE_S", "DRIFT_BAND_PCT",
-        "FLOOR_MARGIN_PCT", "MIN_DAYS"] {
+    for key in [
+        "REGIME_TTL_H",
+        "REGIME_HIST_TTL_H",
+        "REGIME_HIST_DAYS",
+        "REGIME_CONFIRM_DAYS",
+        "BTC_ALERT_USD",
+        "BTC_WARN_USD",
+        "ZONE_STALE_DAYS",
+        "ZONE_STALE_EXTRA_PP",
+        "DEPLOY_MIN_USD",
+        "ZONE_ALT_RUN_TRIPWIRE",
+        "ZONE_BOOK_STALE_S",
+        "DRIFT_BAND_PCT",
+        "FLOOR_MARGIN_PCT",
+        "MIN_DAYS",
+    ] {
         for value in ["NaN", "inf", "-inf"] {
             f.refused(f.check(&[(key, value)]), 2, key);
         }
@@ -115,7 +156,11 @@ fn watcher_environment_numbers_must_be_finite() {
 #[test]
 fn watcher_configuration_counts_preserve_integer_domains() {
     let f = Fixture::new();
-    for (section, key) in [("regime", "hist_days"), ("regime", "confirm_days"), ("zone", "alt_run_tripwire")] {
+    for (section, key) in [
+        ("regime", "hist_days"),
+        ("regime", "confirm_days"),
+        ("zone", "alt_run_tripwire"),
+    ] {
         for value in ["1.5", "1e100", "-1e100"] {
             f.config(&format!("watch:\n  {section}:\n    {key}: {value}\n"));
             f.refused(f.check(&[]), 2, &format!("watch.{section}.{key}"));
@@ -134,7 +179,10 @@ fn research_single_step_commands_refuse_extra_positionals() {
     let f = Fixture::new();
     for stage in ["theses", "report", "oppscan"] {
         f.refused(
-            f.run(&["research", stage, "stray", "--config", "config.yaml"], &[]),
+            f.run(
+                &["research", stage, "stray", "--config", "config.yaml"],
+                &[],
+            ),
             2,
             "unexpected argument",
         );
@@ -154,8 +202,19 @@ fn research_options_refuse_duplicate_assignments() {
         f.refused(f.run(&args, &[]), 2, "specified more than once");
     }
     assert!(f
-        .run(&["research", "theses", "--example", "--example", "--config", "config.yaml"], &[])
-        .status.success());
+        .run(
+            &[
+                "research",
+                "theses",
+                "--example",
+                "--example",
+                "--config",
+                "config.yaml"
+            ],
+            &[]
+        )
+        .status
+        .success());
 }
 
 #[test]

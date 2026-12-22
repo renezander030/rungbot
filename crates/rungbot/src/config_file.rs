@@ -396,9 +396,9 @@ fn num_list(node: Option<&Yaml>, what: &str) -> Result<Option<Vec<f64>>, ConfigE
     let Some(node) = node.filter(|v| !v.is_null()) else {
         return Ok(None);
     };
-    let v = node.as_str().ok_or_else(|| {
-        ConfigError(format!("`{what}` must be a comma-separated number list"))
-    })?;
+    let v = node
+        .as_str()
+        .ok_or_else(|| ConfigError(format!("`{what}` must be a comma-separated number list")))?;
     let mut out = Vec::new();
     for part in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
         out.push(
@@ -526,8 +526,12 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
         b.percoin_min_gain = number(v, "backtest.percoin_min_gain")?;
     }
     if let Some(v) = node.get("percoin") {
-        let raw = v.as_str().unwrap_or_default().to_ascii_lowercase();
-        b.percoin = !matches!(raw.as_str(), "off" | "false" | "no" | "0");
+        let raw = v.as_str().unwrap_or_default();
+        b.percoin = match raw.trim().to_ascii_lowercase().as_str() {
+            "on" | "true" | "yes" | "y" | "1" => true,
+            "off" | "false" | "no" | "n" | "0" => false,
+            _ => return err("`backtest.percoin` must be a boolean (on or off)"),
+        };
     }
     if let Some(ws) = num_list(node.get("windows"), "backtest.windows")? {
         if ws.is_empty()

@@ -113,7 +113,9 @@ fn env_integer(key: &str, minimum: f64, upper: f64) -> Result<Option<f64>, Strin
     env_num(key)?
         .map(|number| {
             if number.fract() != 0.0 || number < minimum || number >= upper {
-                return Err(format!("{key} must be a whole number in [{minimum}, {upper})"));
+                return Err(format!(
+                    "{key} must be a whole number in [{minimum}, {upper})"
+                ));
             }
             Ok(number)
         })
