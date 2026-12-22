@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse nonfinite watcher environment overrides before conversion. [Numeric contract](https://github.com/renezander030/rungbot/pull/33).
+
 - Refuse fractional and out-of-range watcher counts in configuration. [Integer contract](https://github.com/renezander030/rungbot/pull/33).
 
 - Refuse unused positional words in single-step research commands. [Command contract](https://github.com/renezander030/rungbot/pull/33).

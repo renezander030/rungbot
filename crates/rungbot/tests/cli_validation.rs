@@ -69,6 +69,21 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn watcher_environment_numbers_must_be_finite() {
+    let f = Fixture::new();
+    for key in ["REGIME_TTL_H", "REGIME_HIST_TTL_H", "REGIME_HIST_DAYS", "REGIME_CONFIRM_DAYS",
+        "BTC_ALERT_USD", "BTC_WARN_USD", "ZONE_STALE_DAYS", "ZONE_STALE_EXTRA_PP",
+        "DEPLOY_MIN_USD", "ZONE_ALT_RUN_TRIPWIRE", "ZONE_BOOK_STALE_S", "DRIFT_BAND_PCT",
+        "FLOOR_MARGIN_PCT", "MIN_DAYS"] {
+        for value in ["NaN", "inf", "-inf"] {
+            f.refused(f.check(&[(key, value)]), 2, key);
+        }
+        assert!(f.check(&[(key, "1")]).status.success());
+        assert!(f.check(&[(key, "  ")]).status.success());
+    }
+}
+
+#[test]
 fn watcher_configuration_counts_preserve_integer_domains() {
     let f = Fixture::new();
     for (section, key) in [("regime", "hist_days"), ("regime", "confirm_days"), ("zone", "alt_run_tripwire")] {

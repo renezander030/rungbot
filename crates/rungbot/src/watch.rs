@@ -99,7 +99,13 @@ fn env_set(key: &str) -> Option<String> {
 
 fn env_num(key: &str) -> Result<Option<f64>, String> {
     env_set(key)
-        .map(|v| v.trim().parse::<f64>().map_err(|e| format!("{key}: {e}")))
+        .map(|v| {
+            let number = v.trim().parse::<f64>().map_err(|e| format!("{key}: {e}"))?;
+            if !number.is_finite() {
+                return Err(format!("{key} must be a finite number"));
+            }
+            Ok(number)
+        })
         .transpose()
 }
 
