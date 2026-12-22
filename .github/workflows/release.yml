@@ -2,6 +2,13 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # Publishes an existing tag to crates.io, or finishes a publish that stopped halfway.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to publish to crates.io, for example v1.2.3"
+        required: true
+        type: string
 
 env:
   CARGO_TERM_COLOR: always
@@ -13,6 +20,7 @@ jobs:
   # Every target builds on a native runner: aws-lc-sys (rustls' crypto) needs a C
   # toolchain for the target, and a native runner has one without any cross setup.
   build:
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -52,6 +60,7 @@ jobs:
 
   release:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -65,3 +74,71 @@ jobs:
           files: |
             rungbot-*
             SHA256SUMS
+
+  # crates.io knows this job by the repository and this file's name: renaming the file or
+  # adding an environment breaks publishing until crates.io is told.
+  publish:
+    needs: release
+    # A manual start skips build and release, and a job whose needs were skipped is skipped
+    # too unless its condition calls a status function.
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && needs.release.result == 'success')) }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-crates-io
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      # Dependencies first: a crate can only be published once the ones it needs are there.
+      CRATES: rungbot-core rungbot-notify rungbot-research rungbot-backtest rungbot rungbot-exec
+    steps:
+      - name: the tag must be a version tag
+        shell: bash
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::the tag is not a version tag like v1.2.3"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: the tag must match every crate, and every crate must be listed
+        shell: bash
+        run: |
+          actual="$(cargo metadata --no-deps --locked --format-version 1 \
+            | jq -r '.packages[] | "\(.name) \(.version)"' | sort)"
+          expected="$(for crate in $CRATES; do echo "$crate ${TAG#v}"; done | sort)"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::the workspace does not match $TAG and the publish list"
+            diff <(echo "$expected") <(echo "$actual") || true
+            exit 1
+          fi
+      # Compiles every tarball before anything is uploaded, and before a token exists.
+      - name: package
+        run: cargo package --workspace --locked
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: publish
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          for crate in $CRATES; do
+            status="$(curl --silent --show-error --retry 3 --max-time 30 \
+              --user-agent rungbot-release-workflow --output /dev/null --write-out '%{http_code}' \
+              "https://crates.io/api/v1/crates/$crate/${TAG#v}")"
+            case "$status" in
+              200) echo "$crate ${TAG#v} is already on crates.io, skipping" ;;
+              404) cargo publish --locked --no-verify -p "$crate" ;;
+              *)
+                echo "::error::crates.io answered $status for $crate ${TAG#v}"
+                exit 1
+                ;;
+            esac
+          done
