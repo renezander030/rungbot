@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse values attached to research switches. [CLI contract](https://github.com/renezander030/rungbot/pull/33).
+
 - Check every replay candle cache (ohlc, price, coinmetrics, Fear & Greed) against one contract before it is indexed or used, in the backtest replays, fill odds and dashboard scenarios; a malformed cache is refused with its file and first fault.
 
 ## 0.8.5

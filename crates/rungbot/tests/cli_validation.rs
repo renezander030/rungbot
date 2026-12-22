@@ -69,6 +69,25 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn research_switches_refuse_attached_values() {
+    let f = Fixture::new();
+    for (stage, flag) in [
+        ("theses", "--example=false"),
+        ("report", "--commit=false"),
+        ("report", "--refresh=0"),
+        ("report", "--no-synth=no"),
+        ("oppscan", "--json="),
+    ] {
+        f.refused(
+            f.run(&["research", stage, flag, "--config", "config.yaml"], &[]),
+            2,
+            "does not take a value",
+        );
+    }
+    assert!(f.research().status.success());
+}
+
+#[test]
 fn switches_refuse_attached_values() {
     let f = Fixture::new();
     for flag in ["--save=false", "--force=0", "--notify=no", "--json="] {

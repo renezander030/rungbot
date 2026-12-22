@@ -139,6 +139,9 @@ impl Flags {
                 continue;
             };
             if let Some((k, v)) = bare.split_once('=') {
+                if matches!(k, "json" | "example" | "commit" | "refresh" | "no-synth") {
+                    return Err(format!("--{k} does not take a value"));
+                }
                 flags.push((k.to_string(), v.to_string()));
             } else if valued.contains(&bare) {
                 let v = it.next().ok_or_else(|| format!("--{bare} needs a value"))?;
