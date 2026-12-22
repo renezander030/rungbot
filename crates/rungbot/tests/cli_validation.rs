@@ -69,6 +69,22 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn watcher_environment_counts_preserve_integer_domains() {
+    let f = Fixture::new();
+    for key in ["REGIME_HIST_DAYS", "REGIME_CONFIRM_DAYS", "ZONE_ALT_RUN_TRIPWIRE"] {
+        for value in ["1.5", "1e100", "-1e100"] {
+            f.refused(f.check(&[(key, value)]), 2, key);
+        }
+        for value in ["0", "1", "1.0", "  "] {
+            assert!(f.check(&[(key, value)]).status.success());
+        }
+    }
+    f.refused(f.check(&[("REGIME_HIST_DAYS", "-1")]), 2, "REGIME_HIST_DAYS");
+    assert!(f.check(&[("REGIME_CONFIRM_DAYS", "-1"), ("ZONE_ALT_RUN_TRIPWIRE", "-1")]).status.success());
+    assert!(f.check(&[("REGIME_TTL_H", "0.5")]).status.success());
+}
+
+#[test]
 fn watcher_environment_numbers_must_be_finite() {
     let f = Fixture::new();
     for key in ["REGIME_TTL_H", "REGIME_HIST_TTL_H", "REGIME_HIST_DAYS", "REGIME_CONFIRM_DAYS",
