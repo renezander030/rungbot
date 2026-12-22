@@ -59,12 +59,14 @@ jobs:
         run: |
           cargo build --release -p rungbot
           ./target/release/rungbot --version
-          ./target/release/rungbot init --config /tmp/w.yaml
-          ./target/release/rungbot plan --config /tmp/w.yaml \
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          ./target/release/rungbot init --config "$work/w.yaml"
+          ./target/release/rungbot plan --config "$work/w.yaml" \
             --prices tests/prices.example.json --now 1700000000
-          ./target/release/rungbot plan --config /tmp/w.yaml \
-            --prices tests/prices.example.json --now 1700000000 --json > /tmp/out.json
-          test "$(jq -r '.buys[0].sym' /tmp/out.json)" = "BTC"
+          ./target/release/rungbot plan --config "$work/w.yaml" \
+            --prices tests/prices.example.json --now 1700000000 --json > "$work/out.json"
+          test "$(jq -r '.buys[0].sym' "$work/out.json")" = "BTC"
 
   # Every crate must be publishable on its own. Two defects shipped past review by
   # referencing files outside the package — a test fixture and the example config —

@@ -69,6 +69,191 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn backtest_boolean_refuses_malformed_values() {
+    let f = Fixture::new();
+    for value in ["flase", "2", "[]", "{}", "null", "''"] {
+        f.config(&format!("backtest:\n  percoin: {value}\n"));
+        f.refused(f.check(&[]), 2, "backtest.percoin");
+    }
+    for value in [
+        "true", "false", "on", "off", "yes", "no", "1", "0", "' y '", "' n '",
+    ] {
+        f.config(&format!("backtest:\n  percoin: {value}\n"));
+        assert!(f.check(&[]).status.success());
+    }
+}
+
+#[test]
+fn backtest_windows_refuse_unsupported_shapes() {
+    let f = Fixture::new();
+    for spec in ["windows: []", "windows: {}", "windows:\n    unexpected: 1"] {
+        f.config(&format!("backtest:\n  {spec}\n"));
+        f.refused(f.check(&[]), 2, "backtest.windows");
+    }
+    for value in ["null", "28,90,180", "28"] {
+        f.config(&format!("backtest:\n  windows: {value}\n"));
+        assert!(f.check(&[]).status.success());
+    }
+}
+
+#[test]
+fn watcher_environment_counts_preserve_integer_domains() {
+    let f = Fixture::new();
+    for key in [
+        "REGIME_HIST_DAYS",
+        "REGIME_CONFIRM_DAYS",
+        "ZONE_ALT_RUN_TRIPWIRE",
+    ] {
+        for value in ["1.5", "1e100", "-1e100"] {
+            f.refused(f.check(&[(key, value)]), 2, key);
+        }
+        for value in ["0", "1", "1.0", "  "] {
+            assert!(f.check(&[(key, value)]).status.success());
+        }
+    }
+    f.refused(
+        f.check(&[("REGIME_HIST_DAYS", "-1")]),
+        2,
+        "REGIME_HIST_DAYS",
+    );
+    assert!(f
+        .check(&[
+            ("REGIME_CONFIRM_DAYS", "-1"),
+            ("ZONE_ALT_RUN_TRIPWIRE", "-1")
+        ])
+        .status
+        .success());
+    assert!(f.check(&[("REGIME_TTL_H", "0.5")]).status.success());
+}
+
+#[test]
+fn watcher_environment_numbers_must_be_finite() {
+    let f = Fixture::new();
+    for key in [
+        "REGIME_TTL_H",
+        "REGIME_HIST_TTL_H",
+        "REGIME_HIST_DAYS",
+        "REGIME_CONFIRM_DAYS",
+        "BTC_ALERT_USD",
+        "BTC_WARN_USD",
+        "ZONE_STALE_DAYS",
+        "ZONE_STALE_EXTRA_PP",
+        "DEPLOY_MIN_USD",
+        "ZONE_ALT_RUN_TRIPWIRE",
+        "ZONE_BOOK_STALE_S",
+        "DRIFT_BAND_PCT",
+        "FLOOR_MARGIN_PCT",
+        "MIN_DAYS",
+    ] {
+        for value in ["NaN", "inf", "-inf"] {
+            f.refused(f.check(&[(key, value)]), 2, key);
+        }
+        assert!(f.check(&[(key, "1")]).status.success());
+        assert!(f.check(&[(key, "  ")]).status.success());
+    }
+}
+
+#[test]
+fn watcher_configuration_counts_preserve_integer_domains() {
+    let f = Fixture::new();
+    for (section, key) in [
+        ("regime", "hist_days"),
+        ("regime", "confirm_days"),
+        ("zone", "alt_run_tripwire"),
+    ] {
+        for value in ["1.5", "1e100", "-1e100"] {
+            f.config(&format!("watch:\n  {section}:\n    {key}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("watch.{section}.{key}"));
+        }
+        f.config(&format!("watch:\n  {section}:\n    {key}: 0\n"));
+        assert!(f.check(&[]).status.success());
+    }
+    f.config("watch:\n  regime:\n    hist_days: -1\n");
+    f.refused(f.check(&[]), 2, "watch.regime.hist_days");
+    f.config("watch:\n  regime:\n    hist_days: 420\n    confirm_days: -1\n  zone:\n    alt_run_tripwire: -1\n");
+    assert!(f.check(&[]).status.success());
+}
+
+#[test]
+fn research_single_step_commands_refuse_extra_positionals() {
+    let f = Fixture::new();
+    for stage in ["theses", "report", "oppscan"] {
+        f.refused(
+            f.run(
+                &["research", stage, "stray", "--config", "config.yaml"],
+                &[],
+            ),
+            2,
+            "unexpected argument",
+        );
+    }
+    assert!(f.research().status.success());
+}
+
+#[test]
+fn research_options_refuse_duplicate_assignments() {
+    let f = Fixture::new();
+    for extra in [
+        vec!["--dir", "first", "--dir=second"],
+        vec!["--today=2026-01-01", "--today", "2026-01-02"],
+    ] {
+        let mut args = vec!["research", "theses", "--example", "--config", "config.yaml"];
+        args.extend(extra);
+        f.refused(f.run(&args, &[]), 2, "specified more than once");
+    }
+    assert!(f
+        .run(
+            &[
+                "research",
+                "theses",
+                "--example",
+                "--example",
+                "--config",
+                "config.yaml"
+            ],
+            &[]
+        )
+        .status
+        .success());
+}
+
+#[test]
+fn research_options_refuse_missing_or_blank_values() {
+    let f = Fixture::new();
+    for extra in [
+        vec!["--dir"],
+        vec!["--dir="],
+        vec!["--dir", "  "],
+        vec!["--dir", "--example"],
+        vec!["--today", "--example"],
+    ] {
+        let mut args = vec!["research", "theses", "--config", "config.yaml"];
+        args.extend(extra);
+        f.refused(f.run(&args, &[]), 2, "needs a value");
+    }
+    assert!(f.research().status.success());
+}
+
+#[test]
+fn research_switches_refuse_attached_values() {
+    let f = Fixture::new();
+    for (stage, flag) in [
+        ("theses", "--example=false"),
+        ("report", "--commit=false"),
+        ("report", "--refresh=0"),
+        ("report", "--no-synth=no"),
+        ("oppscan", "--json="),
+    ] {
+        f.refused(
+            f.run(&["research", stage, flag, "--config", "config.yaml"], &[]),
+            2,
+            "does not take a value",
+        );
+    }
+    assert!(f.research().status.success());
+}
+
+#[test]
 fn switches_refuse_attached_values() {
     let f = Fixture::new();
     for flag in ["--save=false", "--force=0", "--notify=no", "--json="] {

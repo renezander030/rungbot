@@ -138,10 +138,23 @@ impl Flags {
                 positional.push(a.clone());
                 continue;
             };
+            let key = bare.split_once('=').map_or(bare, |(k, _)| k);
+            if valued.contains(&key) && flags.iter().any(|(k, _)| k == key) {
+                return Err(format!("--{key} specified more than once"));
+            }
             if let Some((k, v)) = bare.split_once('=') {
+                if matches!(k, "json" | "example" | "commit" | "refresh" | "no-synth") {
+                    return Err(format!("--{k} does not take a value"));
+                }
+                if valued.contains(&k) && v.trim().is_empty() {
+                    return Err(format!("--{k} needs a value"));
+                }
                 flags.push((k.to_string(), v.to_string()));
             } else if valued.contains(&bare) {
-                let v = it.next().ok_or_else(|| format!("--{bare} needs a value"))?;
+                let v = it
+                    .next()
+                    .filter(|v| !v.trim().is_empty() && !v.starts_with("--"))
+                    .ok_or_else(|| format!("--{bare} needs a value"))?;
                 flags.push((bare.to_string(), v.clone()));
             } else {
                 flags.push((bare.to_string(), "1".into()));
@@ -250,6 +263,9 @@ pub fn dispatch(
             "unexpected argument {:?}",
             f.positional[2]
         )));
+    }
+    if matches!(stage.as_str(), "oppscan" | "theses" | "report") && f.positional.len() > 1 {
+        return Err(usage_err(format!("unexpected argument {:?}", sub)));
     }
     let today = match f.get("today") {
         Some(t) => Date::parse(t)

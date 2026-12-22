@@ -1,8 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.8.6
 
-- Check every replay candle cache (ohlc, price, coinmetrics, Fear & Greed) against one contract before it is indexed or used, in the backtest replays, fill odds and dashboard scenarios; a malformed cache is refused with its file and first fault.
+Mistyped input now stops with a message that names it, instead of running with a value you did not mean.
+
+- `rungbot research`: a switch written with a value, such as `--json=false` or `--commit=no`, is refused. Before, it switched the option on.
+- `rungbot research`: an option whose value is missing or blank is refused, so it can no longer take the next option as its value.
+- `rungbot research`: an option given twice is refused, so you always know which value was used.
+- `rungbot research oppscan`, `theses` and `report` refuse extra words they do not use.
+- Watcher settings that count something (`hist_days`, `confirm_days`, `alt_run_tripwire`) must be whole numbers in the watchlist file. Before, a fraction was cut off silently.
+- Watcher environment variables refuse `NaN` and infinite values.
+- Watcher environment variables that count something (`REGIME_HIST_DAYS`, `REGIME_CONFIRM_DAYS`, `ZONE_ALT_RUN_TRIPWIRE`) must be whole numbers too.
+- Number lists such as `backtest.windows` must be written as `28, 90, 180`. Before, a list in brackets or a nested section was ignored and the defaults ran.
+- `backtest.percoin` accepts only on/off, true/false, yes/no, y/n or 1/0. Before, a typo switched it on.
+- The backtest replays, the fill odds and the dashboard scenarios check every cached history file before using it. A damaged file is refused with its name and the first fault found.
 
 ## 0.8.5
 

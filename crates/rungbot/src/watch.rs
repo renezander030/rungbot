@@ -99,7 +99,26 @@ fn env_set(key: &str) -> Option<String> {
 
 fn env_num(key: &str) -> Result<Option<f64>, String> {
     env_set(key)
-        .map(|v| v.trim().parse::<f64>().map_err(|e| format!("{key}: {e}")))
+        .map(|v| {
+            let number = v.trim().parse::<f64>().map_err(|e| format!("{key}: {e}"))?;
+            if !number.is_finite() {
+                return Err(format!("{key} must be a finite number"));
+            }
+            Ok(number)
+        })
+        .transpose()
+}
+
+fn env_integer(key: &str, minimum: f64, upper: f64) -> Result<Option<f64>, String> {
+    env_num(key)?
+        .map(|number| {
+            if number.fract() != 0.0 || number < minimum || number >= upper {
+                return Err(format!(
+                    "{key} must be a whole number in [{minimum}, {upper})"
+                ));
+            }
+            Ok(number)
+        })
         .transpose()
 }
 
@@ -114,14 +133,20 @@ pub fn apply_env(mut w: WatchConfig) -> Result<WatchConfig, String> {
     }
     num!("REGIME_TTL_H", w.regime_ttl_h, f64);
     num!("REGIME_HIST_TTL_H", w.hist_ttl_h, f64);
-    num!("REGIME_HIST_DAYS", w.hist_days, usize);
-    num!("REGIME_CONFIRM_DAYS", w.confirm_days, i64);
+    if let Some(v) = env_integer("REGIME_HIST_DAYS", 0.0, 2.0_f64.powi(usize::BITS as i32))? {
+        w.hist_days = v as usize;
+    }
+    if let Some(v) = env_integer("REGIME_CONFIRM_DAYS", i64::MIN as f64, -(i64::MIN as f64))? {
+        w.confirm_days = v as i64;
+    }
     num!("BTC_ALERT_USD", w.btc.alert_usd, f64);
     num!("BTC_WARN_USD", w.btc.warn_usd, f64);
     num!("ZONE_STALE_DAYS", w.zone.stale_days, f64);
     num!("ZONE_STALE_EXTRA_PP", w.zone.stale_extra_pp, f64);
     num!("DEPLOY_MIN_USD", w.zone.idle_min_usd, f64);
-    num!("ZONE_ALT_RUN_TRIPWIRE", w.zone.alt_run_tripwire, i64);
+    if let Some(v) = env_integer("ZONE_ALT_RUN_TRIPWIRE", i64::MIN as f64, -(i64::MIN as f64))? {
+        w.zone.alt_run_tripwire = v as i64;
+    }
     num!("ZONE_BOOK_STALE_S", w.zone.book_stale_s, f64);
     num!("DRIFT_BAND_PCT", w.divergence.drift_band_pct, f64);
     num!("FLOOR_MARGIN_PCT", w.divergence.floor_margin_pct, f64);
