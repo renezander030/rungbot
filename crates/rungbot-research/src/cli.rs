@@ -264,6 +264,9 @@ pub fn dispatch(
             f.positional[2]
         )));
     }
+    if matches!(stage.as_str(), "oppscan" | "theses" | "report") && f.positional.len() > 1 {
+        return Err(usage_err(format!("unexpected argument {:?}", sub)));
+    }
     let today = match f.get("today") {
         Some(t) => Date::parse(t)
             .ok_or_else(|| usage_err(format!("--today: expected YYYY-MM-DD, got {t:?}")))?,

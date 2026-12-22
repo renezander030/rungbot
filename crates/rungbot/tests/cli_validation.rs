@@ -69,6 +69,19 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn research_single_step_commands_refuse_extra_positionals() {
+    let f = Fixture::new();
+    for stage in ["theses", "report", "oppscan"] {
+        f.refused(
+            f.run(&["research", stage, "stray", "--config", "config.yaml"], &[]),
+            2,
+            "unexpected argument",
+        );
+    }
+    assert!(f.research().status.success());
+}
+
+#[test]
 fn research_options_refuse_duplicate_assignments() {
     let f = Fixture::new();
     for extra in [
