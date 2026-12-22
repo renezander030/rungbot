@@ -82,7 +82,9 @@ Rust 1.85+. No system dependencies.
 Options that require a value accept `--name value` or `--name=value`, once per option.
 A missing or blank value is an error. Presence-only switches take no value: omit a switch
 to leave it off. Nested configuration sections must be mappings; integer fields and
-timeouts reject fractional or out-of-range values before a command runs.
+timeouts reject fractional or out-of-range values before a command runs. The
+`rungbot research` stages follow the same rules: `--json=false` is refused rather than
+read as `--json`, and `oppscan`, `theses` and `report` refuse any extra word.
 
 | | |
 |---|---|
@@ -130,7 +132,8 @@ coins:
 Every setting has an env override (`RUNGBOT_FIRST_PCT`, …). A value that does not parse
 is a hard error. A key no setting reads (`breaker_pc`, `enrty`) is named on stderr with
 the key it most likely meant, and `rungbot check` lists every one. Inline `{a: 1}` flow
-YAML is not supported; the error says so.
+YAML is not supported; the error says so. A list of numbers is written with commas and no
+brackets (`windows: 28, 90, 180`); any other shape is refused.
 
 All four venues are public and unauthenticated. Revolut X returns its whole book in one
 request, so any number of Revolut coins costs one call.
@@ -213,6 +216,10 @@ leaves half a file.
 `daily` runs `froth` then `zone`. Email goes through Resend (`RESEND_API_KEY`), Telegram
 through `RUNGBOT_TELEGRAM_TOKEN`. The watchers read the executor's order journal and a
 balances snapshot from the paths under `watch:`, so `rungbot` still holds no venue key.
+`watch.regime.hist_days`, `watch.regime.confirm_days` and `watch.zone.alt_run_tripwire`
+are whole numbers, in the file and in their environment overrides (`REGIME_HIST_DAYS`,
+`REGIME_CONFIRM_DAYS`, `ZONE_ALT_RUN_TRIPWIRE`). A numeric override that is `NaN` or
+infinite is refused, and a blank one counts as unset.
 Example systemd units are in [`contrib/systemd`](contrib/systemd).
 
 **`rungbot backtest`** replays the configured ladder over past prices; it never trades.
@@ -245,7 +252,8 @@ several windows (`backtest.windows`, default 28/90/180), flags REVIEW when a var
 beats the live bands by more than `backtest.drift_band_pct`, probes per-coin bands, and
 writes an expectation file a later run is measured against; `--dry-run` prints it,
 `--notify` sends it. Price history comes from CoinGecko: give each coin a
-`coingecko: <id>`. For a monthly verdict, schedule it and keep the log:
+`coingecko: <id>`. `backtest.percoin: off` skips the per-coin probe; any value that is
+not clearly on or off is refused. For a monthly verdict, schedule it and keep the log:
 
 ```
 0 7 1 * *  rungbot backtest monthly --book ~/book.json --notify >> ~/backtest.log 2>&1
