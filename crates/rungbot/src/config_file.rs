@@ -278,8 +278,12 @@ fn watch_from(node: Option<&Yaml>) -> Result<WatchConfig, ConfigError> {
         }
         num!("ttl_h", w.regime_ttl_h, f64);
         num!("hist_ttl_h", w.hist_ttl_h, f64);
-        num!("hist_days", w.hist_days, usize);
-        num!("confirm_days", w.confirm_days, i64);
+        if let Some(v) = r.get("hist_days") {
+            w.hist_days = unsigned_integer(v, "watch.regime.hist_days", usize::BITS)? as usize;
+        }
+        if let Some(v) = r.get("confirm_days") {
+            w.confirm_days = signed_integer(v, "watch.regime.confirm_days")? as i64;
+        }
     }
     if let Some(b) = n.get("btc") {
         if let Some(v) = b.get("alert_usd") {
@@ -300,7 +304,9 @@ fn watch_from(node: Option<&Yaml>) -> Result<WatchConfig, ConfigError> {
         num!("stale_days", w.zone.stale_days, f64);
         num!("stale_extra_pp", w.zone.stale_extra_pp, f64);
         num!("idle_min_usd", w.zone.idle_min_usd, f64);
-        num!("alt_run_tripwire", w.zone.alt_run_tripwire, i64);
+        if let Some(v) = z.get("alt_run_tripwire") {
+            w.zone.alt_run_tripwire = signed_integer(v, "watch.zone.alt_run_tripwire")? as i64;
+        }
         num!("book_stale_s", w.zone.book_stale_s, f64);
         w.zone.alts = str_list(z.get("alts"));
     }
@@ -531,6 +537,14 @@ fn backtest_from(node: Option<&Yaml>) -> Result<BacktestConfig, ConfigError> {
         b.windows = ws.iter().map(|w| *w as i64).collect();
     }
     Ok(b)
+}
+
+fn signed_integer(node: &Yaml, what: &str) -> Result<f64, ConfigError> {
+    let value = number(node, what)?;
+    if value.fract() != 0.0 || value < i64::MIN as f64 || value >= -(i64::MIN as f64) {
+        return err(format!("`{what}` must be a signed 64-bit integer"));
+    }
+    Ok(value)
 }
 
 fn unsigned_integer(node: &Yaml, what: &str, bits: u32) -> Result<f64, ConfigError> {

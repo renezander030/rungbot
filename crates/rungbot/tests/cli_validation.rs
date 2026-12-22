@@ -69,6 +69,23 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn watcher_configuration_counts_preserve_integer_domains() {
+    let f = Fixture::new();
+    for (section, key) in [("regime", "hist_days"), ("regime", "confirm_days"), ("zone", "alt_run_tripwire")] {
+        for value in ["1.5", "1e100", "-1e100"] {
+            f.config(&format!("watch:\n  {section}:\n    {key}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("watch.{section}.{key}"));
+        }
+        f.config(&format!("watch:\n  {section}:\n    {key}: 0\n"));
+        assert!(f.check(&[]).status.success());
+    }
+    f.config("watch:\n  regime:\n    hist_days: -1\n");
+    f.refused(f.check(&[]), 2, "watch.regime.hist_days");
+    f.config("watch:\n  regime:\n    hist_days: 420\n    confirm_days: -1\n  zone:\n    alt_run_tripwire: -1\n");
+    assert!(f.check(&[]).status.success());
+}
+
+#[test]
 fn research_single_step_commands_refuse_extra_positionals() {
     let f = Fixture::new();
     for stage in ["theses", "report", "oppscan"] {
