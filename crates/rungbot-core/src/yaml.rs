@@ -71,32 +71,50 @@ impl Yaml {
     }
 }
 
-fn scalar(raw: &str) -> Yaml {
+fn scalar(raw: &str) -> Result<Yaml, String> {
     let v = raw.trim();
     if v.is_empty() || v == "~" || v == "null" {
-        return Yaml::Null;
+        return Ok(Yaml::Null);
     }
     let bytes = v.as_bytes();
-    if v.len() > 1 && (bytes[0] == b'"' || bytes[0] == b'\'') && bytes[bytes.len() - 1] == bytes[0]
-    {
-        return Yaml::Str(v[1..v.len() - 1].to_string());
+    if bytes[0] == b'"' || bytes[0] == b'\'' {
+        let quote = bytes[0];
+        let mut i = 1;
+        while i < bytes.len() {
+            if quote == b'"' && bytes[i] == b'\\' {
+                i += 2;
+                continue;
+            }
+            if bytes[i] == quote {
+                if quote == b'\'' && bytes.get(i + 1) == Some(&quote) {
+                    i += 2;
+                    continue;
+                }
+                if !v[i + 1..].trim().is_empty() {
+                    return Err("unexpected text after quoted scalar".into());
+                }
+                return Ok(Yaml::Str(v[1..i].to_string()));
+            }
+            i += 1;
+        }
+        return Err("unterminated quoted scalar".into());
     }
     // Flow style (`{a: 1}` / `[1, 2]`) is not supported. Without this it would parse as
     // a string and surface much later as a confusing type error.
     if bytes[0] == b'{' || bytes[0] == b'[' {
-        return Yaml::Flow(v.to_string());
+        return Ok(Yaml::Flow(v.to_string()));
     }
     match v.to_ascii_lowercase().as_str() {
-        "true" | "yes" | "on" | "y" => return Yaml::Bool(true),
-        "false" | "no" | "off" | "n" => return Yaml::Bool(false),
+        "true" | "yes" | "on" | "y" => return Ok(Yaml::Bool(true)),
+        "false" | "no" | "off" | "n" => return Ok(Yaml::Bool(false)),
         _ => {}
     }
     if let Ok(n) = v.parse::<f64>() {
         if n.is_finite() {
-            return Yaml::Num(n);
+            return Ok(Yaml::Num(n));
         }
     }
-    Yaml::Str(v.to_string())
+    Ok(Yaml::Str(v.to_string()))
 }
 
 /// Strip a `#` comment that is not inside quotes.
@@ -173,7 +191,7 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
         let value = if rest.is_empty() {
             Yaml::Map(Vec::new())
         } else {
-            scalar(rest)
+            scalar(rest).map_err(|e| format!("line {lineno}: {e}"))?
         };
         let is_block = rest.is_empty();
         previous = Some((indent, is_block));

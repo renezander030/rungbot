@@ -2,6 +2,7 @@
 
 ## 0.8.7
 
+- Quoted YAML values require a closing quote and cannot have extra text after it; errors name the input line.
 - YAML indentation uses spaces; a tab in indentation is reported with its line number.
 - Sibling keys in a YAML mapping must use the same indentation; different mappings may still use different widths.
 - Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.

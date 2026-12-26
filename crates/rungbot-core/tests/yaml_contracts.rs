@@ -1,6 +1,22 @@
 use rungbot_core::yaml;
 
 #[test]
+fn quoted_scalars_require_a_complete_value() {
+    for text in [
+        "name: \"unfinished\n",
+        "name: 'unfinished\n",
+        "name: \"closed\" trailing\n",
+        "name: 'closed' trailing\n",
+        "name: \"closed\"\"\n",
+    ] {
+        let error = yaml::parse(text).expect_err("malformed quotes must be refused");
+        assert!(error.contains("line 1") && error.contains("quoted"), "{error}");
+    }
+    assert!(yaml::parse("name: \"complete\" # comment\n").is_ok());
+    assert!(yaml::parse("name: 'complete'\n").is_ok());
+}
+
+#[test]
 fn tabs_cannot_indent_mapping_keys() {
     for text in ["section:\n\tname: value\n", "section:\n \tname: value\n"] {
         let error = yaml::parse(text).expect_err("tab indentation must be refused");
