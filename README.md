@@ -448,3 +448,4 @@ MIT. See [LICENSE](LICENSE).
 ## Configuration parsing
 
 - Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.
+- Sibling keys in a YAML mapping must use the same indentation; different mappings may still use different widths.

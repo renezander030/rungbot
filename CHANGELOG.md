@@ -2,6 +2,7 @@
 
 ## 0.8.7
 
+- Sibling keys in a YAML mapping must use the same indentation; different mappings may still use different widths.
 - Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.
 
 ## 0.8.6

@@ -1,6 +1,20 @@
 use rungbot_core::yaml;
 
 #[test]
+fn siblings_require_consistent_indentation() {
+    for text in [
+        "section:\n  first: value\n second: value\n",
+        "section:\n    nested:\n      leaf: value\n  misplaced: value\n",
+        " first: value\nsecond: value\n",
+    ] {
+        let error = yaml::parse(text).expect_err("inconsistent indentation must fail");
+        assert!(error.contains("indent"), "{error}");
+    }
+    assert!(yaml::parse("section:\n   first: value\n   second: value\n").is_ok());
+    assert!(yaml::parse("one:\n  child: value\ntwo:\n    child: value\n").is_ok());
+}
+
+#[test]
 fn scalar_values_cannot_have_indented_children() {
     for text in [
         "section:\n  name: value\n    hidden: value\n",

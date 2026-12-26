@@ -124,6 +124,7 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
     let mut root: Vec<(String, Yaml)> = Vec::new();
     let mut stack: Vec<(usize, Vec<String>)> = vec![(usize::MAX, Vec::new())];
     let mut previous: Option<(usize, bool)> = None;
+    let mut sibling_indents = std::collections::BTreeMap::new();
 
     for (lineno, raw) in text.lines().enumerate() {
         let lineno = lineno + 1;
@@ -158,6 +159,12 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
             stack.pop();
         }
         let path = stack[stack.len() - 1].1.clone();
+        let level = sibling_indents.entry(path.clone()).or_insert(indent);
+        if *level != indent {
+            return Err(format!(
+                "line {lineno}: inconsistent indentation within a mapping"
+            ));
+        }
         let value = if rest.is_empty() {
             Yaml::Map(Vec::new())
         } else {
