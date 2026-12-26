@@ -1,6 +1,19 @@
 use rungbot_core::yaml;
 
 #[test]
+fn single_quoted_scalars_decode_doubled_apostrophes() {
+    for (text, expected) in [
+        ("name: 'it''s ready'\n", "it's ready"),
+        ("name: 'it''s # still text' # comment\n", "it's # still text"),
+        ("name: '''quoted'''\n", "'quoted'"),
+        (r#"name: 'C:\work\config.yaml'"#, r#"C:\work\config.yaml"#),
+    ] {
+        let value = yaml::parse(text).unwrap();
+        assert_eq!(value.get("name").unwrap().as_str().unwrap(), expected);
+    }
+}
+
+#[test]
 fn double_quoted_scalars_decode_escapes() {
     for (text, expected) in [
         (r#"name: "first\tsecond""#, "first\tsecond"),

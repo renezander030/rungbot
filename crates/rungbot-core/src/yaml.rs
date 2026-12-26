@@ -142,7 +142,7 @@ fn scalar(raw: &str) -> Result<Yaml, String> {
                 return Ok(Yaml::Str(if quote == b'"' {
                     double_quoted(content)?
                 } else {
-                    content.to_string()
+                    content.replace("''", "'")
                 }));
             }
             i += 1;
