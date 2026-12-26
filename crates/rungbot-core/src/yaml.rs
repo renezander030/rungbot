@@ -138,6 +138,11 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
             ));
         }
         let indent = line.len() - line.trim_start().len();
+        if line[..indent].contains('\t') {
+            return Err(format!(
+                "line {lineno}: tabs cannot be used for YAML indentation"
+            ));
+        }
         if previous.is_some_and(|(level, block)| indent > level && !block) {
             return Err(format!(
                 "line {lineno}: invalid indentation: a scalar cannot have children"

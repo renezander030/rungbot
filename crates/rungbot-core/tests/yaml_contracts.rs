@@ -1,6 +1,15 @@
 use rungbot_core::yaml;
 
 #[test]
+fn tabs_cannot_indent_mapping_keys() {
+    for text in ["section:\n\tname: value\n", "section:\n \tname: value\n"] {
+        let error = yaml::parse(text).expect_err("tab indentation must be refused");
+        assert!(error.contains("tab") && error.contains("line 2"), "{error}");
+    }
+    assert!(yaml::parse("name: first\tsecond\n").is_ok());
+}
+
+#[test]
 fn siblings_require_consistent_indentation() {
     for text in [
         "section:\n  first: value\n second: value\n",

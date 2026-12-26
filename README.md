@@ -449,3 +449,4 @@ MIT. See [LICENSE](LICENSE).
 
 - Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.
 - Sibling keys in a YAML mapping must use the same indentation; different mappings may still use different widths.
+- YAML indentation uses spaces; a tab in indentation is reported with its line number.
