@@ -2,6 +2,7 @@
 
 ## 0.8.7
 
+- A hash starts a YAML comment only after whitespace; URL fragments and apostrophes in plain values keep their text.
 - Quoted YAML values require a closing quote and cannot have extra text after it; errors name the input line.
 - YAML indentation uses spaces; a tab in indentation is reported with its line number.
 - Sibling keys in a YAML mapping must use the same indentation; different mappings may still use different widths.

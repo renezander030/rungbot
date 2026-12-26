@@ -1,6 +1,21 @@
 use rungbot_core::yaml;
 
 #[test]
+fn hashes_in_plain_scalars_are_preserved() {
+    for (text, expected) in [
+        ("name: value#suffix\n", "value#suffix"),
+        ("name: don't truncate # comment\n", "don't truncate"),
+        ("name: https://example.test/#part # comment\n", "https://example.test/#part"),
+        ("name: \"quoted#value\" # comment\n", "quoted#value"),
+        ("name: 'quoted#value' # comment\n", "quoted#value"),
+    ] {
+        let value = yaml::parse(text).unwrap();
+        assert_eq!(value.get("name").unwrap().as_str().unwrap(), expected);
+    }
+    assert!(yaml::parse("# note: ignored\nname: text # comment\n").is_ok());
+}
+
+#[test]
 fn quoted_scalars_require_a_complete_value() {
     for text in [
         "name: \"unfinished\n",

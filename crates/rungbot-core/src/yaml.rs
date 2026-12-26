@@ -120,16 +120,26 @@ fn scalar(raw: &str) -> Result<Yaml, String> {
 /// Strip a `#` comment that is not inside quotes.
 fn strip_comment(line: &str) -> &str {
     let bytes = line.as_bytes();
+    let value_start = line.find(':').map(|colon| {
+        let rest = &line[colon + 1..];
+        colon + 1 + rest.len() - rest.trim_start().len()
+    });
     let (mut quote, mut i) = (0u8, 0usize);
     while i < bytes.len() {
         let c = bytes[i];
         if quote != 0 {
+            if (quote == b'"' && c == b'\\')
+                || (quote == b'\'' && c == quote && bytes.get(i + 1) == Some(&quote))
+            {
+                i += 2;
+                continue;
+            }
             if c == quote {
                 quote = 0;
             }
-        } else if c == b'"' || c == b'\'' {
+        } else if value_start == Some(i) && (c == b'"' || c == b'\'') {
             quote = c;
-        } else if c == b'#' {
+        } else if c == b'#' && (i == 0 || bytes[i - 1].is_ascii_whitespace()) {
             return &line[..i];
         }
         i += 1;
