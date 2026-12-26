@@ -424,7 +424,10 @@ fn num_list(node: Option<&Yaml>, what: &str) -> Result<Option<Vec<f64>>, ConfigE
         .as_str()
         .ok_or_else(|| ConfigError(format!("`{what}` must be a comma-separated number list")))?;
     let mut out = Vec::new();
-    for part in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+    for part in v.split(',').map(str::trim) {
+        if part.is_empty() {
+            return err(format!("`{what}` must not contain empty list entries"));
+        }
         out.push(
             part.parse::<f64>()
                 .map_err(|e| ConfigError(format!("`{what}`: {part:?} is not a number: {e}")))?,

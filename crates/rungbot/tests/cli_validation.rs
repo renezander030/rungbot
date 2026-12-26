@@ -92,6 +92,21 @@ fn notification_sections_and_booleans_require_their_declared_types() {
 }
 
 #[test]
+fn numeric_lists_refuse_empty_elements() {
+    let f = Fixture::new();
+    for (section, key) in [("backtest", "windows"), ("sellpolicy", "tranches")] {
+        for value in ["28,,90", ",28", "28,", "'28, ,90'", "''", "','"] {
+            f.config(&format!("{section}:\n  {key}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("{section}.{key}"));
+        }
+        for value in ["28,90", "'28, 90'", "28", "null"] {
+            f.config(&format!("{section}:\n  {key}: {value}\n"));
+            assert!(f.check(&[]).status.success());
+        }
+    }
+}
+
+#[test]
 fn backtest_boolean_refuses_malformed_values() {
     let f = Fixture::new();
     for value in ["flase", "2", "[]", "{}", "null", "''"] {
