@@ -454,3 +454,4 @@ MIT. See [LICENSE](LICENSE).
 - A hash starts a YAML comment only after whitespace; URL fragments and apostrophes in plain values keep their text.
 - Double-quoted YAML values decode standard escapes and Unicode; use doubled backslashes in a double-quoted Windows path, or single quotes for a literal path.
 - Single-quoted YAML uses two apostrophes for one literal apostrophe and preserves backslashes exactly.
+- The notify.email and notify.telegram sections must be mappings; Telegram host_prefix and disable_notification must be unquoted YAML booleans such as true or false.
