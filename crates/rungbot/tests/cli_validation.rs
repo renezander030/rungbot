@@ -87,7 +87,10 @@ fn notification_sections_and_booleans_require_their_declared_types() {
         f.config(&format!(
             "notify:\n  telegram:\n    chat_id: test\n    host_prefix: {value}\n    disable_notification: {value}\n"
         ));
-        assert!(f.check(&[("RUNGBOT_TELEGRAM_TOKEN", "dummy-test-token")]).status.success());
+        assert!(f
+            .check(&[("RUNGBOT_TELEGRAM_TOKEN", "dummy-test-token")])
+            .status
+            .success());
     }
 }
 
