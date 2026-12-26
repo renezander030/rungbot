@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.7
+
+- Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.
+
 ## 0.8.6
 
 Mistyped input now stops with a message that names it, instead of running with a value you did not mean.

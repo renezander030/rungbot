@@ -444,3 +444,7 @@ which is why sizes are percentages. It *is* an executor, but only once you insta
 `rungbot-exec` and arm it — the ladder on its own places nothing.
 
 MIT. See [LICENSE](LICENSE).
+
+## Configuration parsing
+
+- Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.

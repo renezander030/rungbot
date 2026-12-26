@@ -123,6 +123,7 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
     // (indent, path into the tree) — the stack of open blocks.
     let mut root: Vec<(String, Yaml)> = Vec::new();
     let mut stack: Vec<(usize, Vec<String>)> = vec![(usize::MAX, Vec::new())];
+    let mut previous: Option<(usize, bool)> = None;
 
     for (lineno, raw) in text.lines().enumerate() {
         let lineno = lineno + 1;
@@ -136,6 +137,11 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
             ));
         }
         let indent = line.len() - line.trim_start().len();
+        if previous.is_some_and(|(level, block)| indent > level && !block) {
+            return Err(format!(
+                "line {lineno}: invalid indentation: a scalar cannot have children"
+            ));
+        }
         let trimmed = line.trim();
         let Some(colon) = trimmed.find(':') else {
             return Err(format!(
@@ -158,6 +164,7 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
             scalar(rest)
         };
         let is_block = rest.is_empty();
+        previous = Some((indent, is_block));
 
         insert_at(&mut root, &path, key.clone(), value)
             .map_err(|e| format!("line {lineno}: {e}"))?;
