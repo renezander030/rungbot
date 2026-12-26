@@ -71,6 +71,51 @@ impl Yaml {
     }
 }
 
+fn double_quoted(raw: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let escape = chars.next().ok_or("incomplete quoted scalar escape")?;
+        out.push(match escape {
+            '0' => '\0',
+            'a' => '\u{7}',
+            'b' => '\u{8}',
+            't' | '\t' => '\t',
+            'n' => '\n',
+            'v' => '\u{b}',
+            'f' => '\u{c}',
+            'r' => '\r',
+            'e' => '\u{1b}',
+            ' ' | '"' | '/' | '\\' => escape,
+            'N' => '\u{85}',
+            '_' => '\u{a0}',
+            'L' => '\u{2028}',
+            'P' => '\u{2029}',
+            'x' | 'u' | 'U' => {
+                let count = match escape {
+                    'x' => 2,
+                    'u' => 4,
+                    _ => 8,
+                };
+                let digits: String = chars.by_ref().take(count).collect();
+                if digits.len() != count || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("invalid hexadecimal quoted scalar escape".into());
+                }
+                u32::from_str_radix(&digits, 16)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .ok_or("invalid Unicode quoted scalar escape")?
+            }
+            _ => return Err(format!("unknown quoted scalar escape \\{escape}")),
+        });
+    }
+    Ok(out)
+}
+
 fn scalar(raw: &str) -> Result<Yaml, String> {
     let v = raw.trim();
     if v.is_empty() || v == "~" || v == "null" {
@@ -93,7 +138,12 @@ fn scalar(raw: &str) -> Result<Yaml, String> {
                 if !v[i + 1..].trim().is_empty() {
                     return Err("unexpected text after quoted scalar".into());
                 }
-                return Ok(Yaml::Str(v[1..i].to_string()));
+                let content = &v[1..i];
+                return Ok(Yaml::Str(if quote == b'"' {
+                    double_quoted(content)?
+                } else {
+                    content.to_string()
+                }));
             }
             i += 1;
         }

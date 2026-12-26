@@ -1,6 +1,23 @@
 use rungbot_core::yaml;
 
 #[test]
+fn double_quoted_scalars_decode_escapes() {
+    for (text, expected) in [
+        (r#"name: "first\tsecond""#, "first\tsecond"),
+        (r#"name: "say \"hi\" # still text" # comment"#, "say \"hi\" # still text"),
+        (r#"name: "C:\\work\\config.yaml""#, "C:\\work\\config.yaml"),
+        (r#"name: "\u0041\x42\U00000043""#, "ABC"),
+        (r#"name: "\n\r\0\a\b\v\f\e\ \_/\N\L\P""#, "\n\r\0\u{7}\u{8}\u{b}\u{c}\u{1b} \u{a0}/\u{85}\u{2028}\u{2029}"),
+    ] {
+        let value = yaml::parse(text).unwrap();
+        assert_eq!(value.get("name").unwrap().as_str().unwrap(), expected);
+    }
+    for text in [r#"name: "bad\q""#, r#"name: "bad\uQQQQ""#, r#"name: "bad\uD800""#] {
+        assert!(yaml::parse(text).is_err(), "{text}");
+    }
+}
+
+#[test]
 fn hashes_in_plain_scalars_are_preserved() {
     for (text, expected) in [
         ("name: value#suffix\n", "value#suffix"),

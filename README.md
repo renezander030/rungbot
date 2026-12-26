@@ -452,3 +452,4 @@ MIT. See [LICENSE](LICENSE).
 - YAML indentation uses spaces; a tab in indentation is reported with its line number.
 - Quoted YAML values require a closing quote and cannot have extra text after it; errors name the input line.
 - A hash starts a YAML comment only after whitespace; URL fragments and apostrophes in plain values keep their text.
+- Double-quoted YAML values decode standard escapes and Unicode; use doubled backslashes in a double-quoted Windows path, or single quotes for a literal path.
