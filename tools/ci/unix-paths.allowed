@@ -1,10 +1,61 @@
-# Unix paths and programs in the Rust sources that Windows never opens or starts.
-# tools/ci/windows.sh paths fails when this list and the sources differ.
-"/tmp"
-"/tmp/a.yaml"
-"/tmp/cfg"
-"/tmp/cfg/rungbot/gate.env"
-"/tmp/j.json"
-"/tmp/r"
-Command::new("cmd"
-Command::new("sh"
+# Unix paths and programs in the Rust sources that are harmless on Windows, each with the file it
+# stands in: the same text in another file is a new one. `tools/ci/windows.sh paths` fails when
+# this list and the sources differ, in either direction.
+
+# Compared or joined as text, never opened: argument parsing, and config settings whose resulting
+# paths a test only checks.
+"/d/deploy.json" crates/rungbot-exec/tests/import.rs
+"/e/env.lock" crates/rungbot-exec/src/run/config.rs
+"/f/froth.json" crates/rungbot-exec/tests/import.rs
+"/l/own.lock" crates/rungbot-exec/src/run/config.rs
+"/live/d.json" crates/rungbot-exec/src/run/config.rs
+"/live/j.json" crates/rungbot-exec/src/run/config.rs
+"/live/l" crates/rungbot-exec/src/run/config.rs
+"/live/p.json" crates/rungbot-exec/src/run/config.rs
+"/nonexistent" crates/rungbot/src/backtest_cmd.rs
+"/nonexistent/llama_osmosis.json" crates/rungbot/src/backtest_cmd.rs
+"/r/regime-history.json" crates/rungbot-exec/tests/import.rs
+"/r/regime.json" crates/rungbot-exec/tests/import.rs
+"/rails/ARM" crates/rungbot-exec/src/run/config.rs
+"/rails/HALT" crates/rungbot-exec/src/run/config.rs
+"/s" crates/rungbot-exec/src/run/config.rs
+"/s" crates/rungbot-exec/tests/import.rs
+"/s/ladder-state.dry.json" crates/rungbot-exec/src/run/config.rs
+"/s/ladder-state.dry.json" crates/rungbot-exec/tests/import.rs
+"/s/ladder-state.json" crates/rungbot-exec/src/run/config.rs
+"/s/ladder-state.json" crates/rungbot-exec/tests/import.rs
+"/s/ladder-state.off.json" crates/rungbot-exec/tests/import.rs
+"/s/orders-journal.json" crates/rungbot-exec/src/run/config.rs
+"/s/orders-journal.json" crates/rungbot-exec/tests/import.rs
+"/s/orders-journal.lock" crates/rungbot-exec/src/run/config.rs
+"/s/replay/cache" crates/rungbot-exec/tests/import.rs
+"/s/research" crates/rungbot-exec/tests/import.rs
+"/scratch" crates/rungbot-exec/src/run/config.rs
+"/src/bot" crates/rungbot-exec/src/main.rs
+"/tmp/a.yaml" crates/rungbot/src/main.rs
+"/tmp/cfg" crates/rungbot-exec/src/keys.rs
+"/tmp/cfg/rungbot/gate.env" crates/rungbot-exec/src/keys.rs
+"/tmp/j.json" crates/rungbot/src/watch.rs
+"/tmp/r" crates/rungbot/src/research_cmd.rs
+"/var/log/example.log" crates/rungbot-exec/src/run/cexconfig.rs
+"/x" crates/rungbot/src/backtest_cmd.rs
+
+# Windows asks for these, and the answer it gives is the right one: the key file must be missing,
+# and the scratch folder is the temp folder where there is no /tmp.
+"/definitely/not/here.env" crates/rungbot-exec/src/keys.rs
+"/tmp" crates/rungbot-exec/tests/run.rs
+
+# No path: the end of a web address, of a pair name or of "<dir>/file" in printed text, a printed
+# number, and a switch of cmd.exe.
+"/C" crates/rungbot-exec/src/dashboard/mod.rs
+"/USDC" crates/rungbot-exec/src/deploy/audit.rs
+"/bot***/x" crates/rungbot-notify/src/http.rs
+"/results.json" crates/rungbot-backtest/tests/golden_replay.rs
+"/sellpolicy_replay.json" crates/rungbot-backtest/tests/golden_replay.rs
+"/task" crates/rungbot-research/src/golden_tests.rs
+"/task/" crates/rungbot-research/src/golden_tests.rs
+"/{}d@{}%" crates/rungbot-backtest/src/replay/btc_top.rs
+
+# The program starts cmd on Windows and sh elsewhere.
+Command::new("cmd" crates/rungbot-exec/src/dashboard/mod.rs
+Command::new("sh" crates/rungbot-exec/src/dashboard/mod.rs
