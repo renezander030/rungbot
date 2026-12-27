@@ -32,7 +32,7 @@ both runtimes obey the same two files, so touching the halt file stops whichever
 is running.
 
 Set `state_dir:` to where the new runtime keeps its state, and point the `notify:`
-block at your mail and Telegram. Venue keys go in `~/.config/rungbot/env` or the
+block at your mail. Venue keys go in `~/.config/rungbot/env` or the
 per-venue key files (`rungbot-exec --help`, ENVIRONMENT), never in the config.
 
 ## 2. Import the state
@@ -95,8 +95,8 @@ the ladder's orders, runs the deploy layer and the book audit, and saves its sta
 the scratch directory, as a live run would. Venue reads are real: balances, open orders
 and order status come from the venues, with the keys the old bot uses. Every write
 (market and limit orders, cancels) is answered by the shadow itself, recorded, and
-printed as a `SHADOW venue call pair ...` line; none leaves the process. No mail or
-Telegram message is sent: they print as `Would send ...`. The halt and sell-arm files
+printed as a `SHADOW venue call pair ...` line; none leaves the process. No mail
+is sent: mails print as `Would send ...`. The halt and sell-arm files
 are read where they are, so the shadow sees the same rails as the old bot.
 
 `--state-dir` must not be the config's own state directory; the run refuses it.

@@ -14,7 +14,7 @@ use rungbot_core::{
 };
 
 use rungbot_core::watch::Hints;
-use rungbot_notify::{EmailConfig, Notifier, TelegramConfig};
+use rungbot_notify::{EmailConfig, Notifier, WebhookConfig};
 
 use crate::notify::NotifyConfig;
 use crate::watch::{expand, WatchConfig};
@@ -44,8 +44,25 @@ pub struct CliConfig {
     pub screen: ScreenConfig,
     /// The watchers' settings (`watch:`).
     pub watch: WatchConfig,
-    /// Email and Telegram for the watchers, from `notify:`.
+    /// Email and webhook for the watchers, from `notify:`.
     pub notifier: Notifier,
+    /// Keys the file still sets for the removed Telegram channel; ignored.
+    pub retired: Vec<String>,
+}
+
+impl CliConfig {
+    /// The one line that names the ignored Telegram settings, when the file has any.
+    pub fn retired_warning(&self) -> Option<String> {
+        rungbot_notify::retired::warning(&self.retired, self.notifier.is_configured())
+    }
+}
+
+fn retired_from(node: Option<&Yaml>) -> Vec<String> {
+    ["telegram", "telegram_chat_id"]
+        .iter()
+        .filter(|k| node.is_some_and(|n| n.get(k).is_some()))
+        .map(|k| format!("notify.{k}"))
+        .collect()
 }
 
 pub fn load(path: &Path) -> Result<CliConfig, ConfigError> {
@@ -88,6 +105,7 @@ pub fn from_str(text: &str) -> Result<CliConfig, ConfigError> {
         regime: regime_env(regime_from(doc.get("regime"))?)?,
         watch,
         notifier: notifier_from(doc.get("notify"))?,
+        retired: retired_from(doc.get("notify")),
         sellpolicy: sellpolicy_from(doc.get("sellpolicy"))?,
         notify: notify_from(doc.get("notify"))?,
         klines: klines_from(doc.get("coins")),
@@ -337,11 +355,16 @@ fn watch_from(node: Option<&Yaml>) -> Result<WatchConfig, ConfigError> {
     Ok(w)
 }
 
-/// The watchers' channels: `notify.email` (Resend) and `notify.telegram`, plus the older
-/// flat `notify.telegram_chat_id`. Keys and tokens only ever come from the environment.
+/// The watchers' channels: `notify.email` (Resend) and `notify.webhook_url`. Keys only
+/// ever come from the environment.
 fn notifier_from(node: Option<&Yaml>) -> Result<Notifier, ConfigError> {
     let mut out = Notifier::default();
     let Some(n) = node else { return Ok(out) };
+    if let Some(section) = n.get("email") {
+        if !section.is_null() && section.as_map().is_none() {
+            return err("`notify.email` must be a mapping");
+        }
+    }
     if let Some(e) = n.get("email") {
         let (Some(from), Some(to)) = (text(e.get("from")), text(e.get("to"))) else {
             return err("`notify.email` needs `from` and `to`");
@@ -353,30 +376,7 @@ fn notifier_from(node: Option<&Yaml>) -> Result<Notifier, ConfigError> {
         c.api_key_file = text(e.get("api_key_file"));
         out.email = Some(c.with_env_overrides());
     }
-    let chat = n
-        .get("telegram")
-        .and_then(|t| text(t.get("chat_id")))
-        .or_else(|| text(n.get("telegram_chat_id")));
-    if let Some(chat) = chat {
-        let mut t = TelegramConfig::new(chat);
-        if let Some(tg) = n.get("telegram") {
-            if let Some(k) = text(tg.get("token_env")) {
-                t.token_env = k;
-            }
-            if let Some(Yaml::Bool(b)) = tg.get("host_prefix") {
-                t.host_prefix = *b;
-            }
-            if let Some(Yaml::Bool(b)) = tg.get("disable_notification") {
-                t.disable_notification = *b;
-            }
-            if let Some(q) = text(tg.get("quiet_hours")) {
-                rungbot_notify::telegram::quiet_hours_contain(&q, 0)
-                    .map_err(|e| ConfigError(format!("notify.telegram.{e}")))?;
-                t.quiet_hours = Some(q);
-            }
-        }
-        out.telegram = Some(t);
-    }
+    out.webhook = text(n.get("webhook_url")).map(WebhookConfig::new);
     Ok(out)
 }
 
@@ -400,7 +400,10 @@ fn num_list(node: Option<&Yaml>, what: &str) -> Result<Option<Vec<f64>>, ConfigE
         .as_str()
         .ok_or_else(|| ConfigError(format!("`{what}` must be a comma-separated number list")))?;
     let mut out = Vec::new();
-    for part in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+    for part in v.split(',').map(str::trim) {
+        if part.is_empty() {
+            return err(format!("`{what}` must not contain empty list entries"));
+        }
         out.push(
             part.parse::<f64>()
                 .map_err(|e| ConfigError(format!("`{what}`: {part:?} is not a number: {e}")))?,
@@ -451,16 +454,6 @@ fn notify_from(node: Option<&Yaml>) -> Result<NotifyConfig, ConfigError> {
         }
         c.webhook_url = Some(u);
     }
-    // The bot token is deliberately NOT read from the config: it lives in the
-    // environment, so a watchlist stays safe to paste into an issue.
-    if let Some(chat) = n
-        .get("telegram_chat_id")
-        .or_else(|| n.get("telegram").and_then(|t| t.get("chat_id")))
-        .and_then(|v| v.as_str())
-    {
-        c.telegram_chat_id = Some(chat);
-    }
-    c.quiet_hours = n.get("telegram").and_then(|t| text(t.get("quiet_hours")));
     Ok(c)
 }
 

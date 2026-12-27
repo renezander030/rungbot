@@ -621,7 +621,7 @@ pub fn fill_fields(o: &Order) -> Vec<String> {
     let price = o
         .avg_price
         .filter(|p| *p > 0.0)
-        .or_else(|| (base > 0.0 && quote > 0.0).then(|| quote / base))
+        .or_else(|| (base > 0.0 && quote > 0.0).then_some(quote / base))
         .or(o.price)
         .unwrap_or(0.0);
     let num = |x: f64| format!("{x}");

@@ -605,9 +605,9 @@ fn config(c: &Value, dir: &Path) -> RunConfig {
         }
     }
     y.push_str("deploy: live\nlive_trading_enabled: yes\n");
-    // Paths as the run tests write them: double-quoted, verbatim (Windows backslashes).
-    y.push_str(&format!("state_dir: \"{}\"\n", dir.display()));
-    y.push_str(&format!("halt_file: \"{}\"\n", dir.join("HALT").display()));
+    // Single quotes keep Windows backslashes as they are; double quotes read them as escapes.
+    y.push_str(&format!("state_dir: '{}'\n", dir.display()));
+    y.push_str(&format!("halt_file: '{}'\n", dir.join("HALT").display()));
     RunConfig::from_yaml(&y, &|_| None).unwrap_or_else(|e| panic!("{e}\n{y}"))
 }
 
@@ -1035,22 +1035,22 @@ impl rungbot_exec::run::market::Market for VenueMarket<'_> {
     }
 }
 
-/// Fails the test on any mail or ping.
+/// Fails the test on any mail or alert.
 struct NoMail;
 
 impl rungbot_exec::run::Outbox for NoMail {
     fn email(&self, subject: &str, _: &str, _: Option<&str>) -> bool {
         panic!("a dry run sent a mail: {subject}")
     }
-    fn telegram(&self, text: &str) {
-        panic!("a dry run sent a ping: {text}")
+    fn alert(&self, _: &str, text: &str) {
+        panic!("a dry run sent an alert: {text}")
     }
 }
 
 /// The whole 30-minute run as a shadow (`run --dry-run --state-dir`), with the real
 /// deploy layer and book audit, over deploy goldens whose live run places a first
 /// tranche, sweeps idle cash, and rolls zones: every write is simulated, none reaches
-/// a venue, no mail or ping goes out.
+/// a venue, no mail or alert goes out.
 #[test]
 fn a_full_shadow_run_with_the_deploy_layer_and_the_audit_sends_nothing() {
     std::env::set_var("RUNGBOT_OFFLINE", "1");

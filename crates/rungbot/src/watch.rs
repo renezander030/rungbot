@@ -476,8 +476,8 @@ pub struct Flags {
 }
 
 fn warn_if_silent(n: &Notifier) {
-    if n.email.is_none() && n.telegram.is_none() {
-        eprintln!("WARN: no email or telegram notify channel configured; nothing can be sent");
+    if !n.is_configured() {
+        eprintln!("WARN: no email or webhook notify channel configured; nothing can be sent");
     }
 }
 
@@ -517,7 +517,7 @@ pub fn regime(cfg: &CliConfig, paths: &Paths, f: Flags) -> Result<i32, String> {
     }
     warn_if_silent(&cfg.notifier);
     let d = cfg.notifier.alert(&subject, &text);
-    if d.any() {
+    if d.ok {
         // Re-read (the cache) and mark, as the announcement just went out.
         let mut h = label_history(cfg, paths, false);
         regime_state::mark_notified(&mut h, &shift.label, &shift.stage);
@@ -616,7 +616,7 @@ pub fn zone(cfg: &CliConfig, paths: &Paths, f: Flags) -> Result<i32, String> {
             }
             warn_if_silent(&cfg.notifier);
             let d = cfg.notifier.alert(&subject, &text);
-            if d.any() {
+            if d.ok {
                 save(
                     &paths.zone,
                     &zone::after_delivery(&state, &col, now),
@@ -709,7 +709,7 @@ pub fn froth(cfg: &CliConfig, paths: &Paths, f: Flags) -> Result<i32, String> {
             }
             warn_if_silent(&cfg.notifier);
             let d = cfg.notifier.alert(&subject, &text);
-            if d.any() {
+            if d.ok {
                 save(&paths.froth, &state, Some(2), "froth state")?;
             }
             println!("{}", d.log_line(&subject));
@@ -846,22 +846,27 @@ pub fn divergence(cfg: &CliConfig, paths: &Paths, f: Flags) -> Result<i32, Strin
     }
 }
 
-/// A watcher that did not run to the end: say so on Telegram, since its silence would
-/// otherwise read as "nothing to report".
-pub fn failure_notice(cfg: &CliConfig, what: &str, code: i32, detail: &str) {
-    let text = format!("{what} FAILED (exit {code}) — {detail}");
-    if let Some(tg) = &cfg.notifier.telegram {
-        if let Err(e) = tg.send(&text) {
-            eprintln!("WARN: could not report the failure on telegram: {e}");
+/// A watcher that did not run to the end: say so by email (or webhook), since its silence
+/// would otherwise read as "nothing to report". A dry run prints it instead.
+pub fn failure_notice(cfg: &CliConfig, what: &str, code: i32, detail: &str, dry_run: bool) {
+    let subject = format!("{what} FAILED (exit {code})");
+    let text = format!("{subject} — {detail}");
+    if dry_run {
+        println!("--- would send ---\nSubject: {subject}\n\n{text}");
+    } else if cfg.notifier.is_configured() {
+        let d = cfg.notifier.alert(&subject, &text);
+        if !d.ok {
+            eprintln!("WARN: could not report the failure by {}", d.channel);
         }
     }
 }
 
-/// Run a watcher, reporting a failure (an error or a nonzero exit) on Telegram.
+/// Run a watcher, reporting a failure (an error or a nonzero exit).
 pub fn run_reported(
     cfg: &CliConfig,
     what: &str,
     detail: &str,
+    dry_run: bool,
     run: impl FnOnce() -> Result<i32, String>,
 ) -> i32 {
     let code = match run() {
@@ -872,7 +877,7 @@ pub fn run_reported(
         }
     };
     if code != 0 {
-        failure_notice(cfg, what, code, detail);
+        failure_notice(cfg, what, code, detail, dry_run);
     }
     code
 }

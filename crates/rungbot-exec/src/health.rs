@@ -288,7 +288,7 @@ mod tests {
         std::fs::write(
             &yaml,
             format!(
-                "watchlist:\n  AAA: a\nrouting:\n  AAA: gate AAA_USDT USDT\nstate_dir: \"{}\"\nhalt_file: \"{}\"\n",
+                "watchlist:\n  AAA: a\nrouting:\n  AAA: gate AAA_USDT USDT\nstate_dir: '{}'\nhalt_file: '{}'\n",
                 dir.display(),
                 dir.join("HALT").display()
             ),

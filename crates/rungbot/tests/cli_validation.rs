@@ -69,6 +69,84 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn the_email_section_must_be_a_mapping() {
+    let f = Fixture::new();
+    for spec in ["email: typo", "email: []"] {
+        f.config(&format!("notify:\n  {spec}\n"));
+        f.refused(f.check(&[]), 2, "must be a mapping");
+    }
+}
+
+/// An old config keeps running whatever its Telegram block holds: one warning line names
+/// the key, and says so when no other channel is set.
+#[test]
+fn an_old_telegram_config_runs_with_one_warning() {
+    let f = Fixture::new();
+    std::fs::write(f.0.join("p.json"), "{\"AAA\": {\"price\": 1.0}}").unwrap();
+    let plan = |notify: &str| {
+        f.config(&format!("notify:\n{notify}"));
+        let out = f.run(
+            &[
+                "plan",
+                "--notify",
+                "--prices",
+                "p.json",
+                "--config",
+                "config.yaml",
+                "--state",
+                "s.json",
+            ],
+            &[("RESEND_API_KEY", "k")],
+        );
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{notify}: {stderr}");
+        let named: Vec<&str> = stderr
+            .lines()
+            .filter(|l| l.contains("no longer used"))
+            .collect();
+        assert_eq!(named.len(), 1, "{stderr}");
+        named[0].to_string()
+    };
+    for (key, block) in [
+        (
+            "notify.telegram",
+            "  telegram:\n    chat_id: 42\n    quiet_hours: bad\n",
+        ),
+        ("notify.telegram", "  telegram: typo\n"),
+        ("notify.telegram_chat_id", "  telegram_chat_id: \"42\"\n"),
+    ] {
+        let only = plan(block);
+        assert!(only.contains(&format!("`{key}`")), "{only}");
+        assert!(only.contains("no alert channel is set"), "{only}");
+        for other in [
+            "  webhook_url: http://127.0.0.1:9/x\n",
+            "  email:\n    from: a@example.com\n    to: b@example.com\n",
+        ] {
+            let line = plan(&format!("{other}{block}"));
+            assert!(!line.contains("no alert channel"), "{line}");
+        }
+    }
+    let out = f.check(&[("RESEND_API_KEY", "k")]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("no longer used"));
+}
+
+#[test]
+fn numeric_lists_refuse_empty_elements() {
+    let f = Fixture::new();
+    for (section, key) in [("backtest", "windows"), ("sellpolicy", "tranches")] {
+        for value in ["28,,90", ",28", "28,", "'28, ,90'", "''", "','"] {
+            f.config(&format!("{section}:\n  {key}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("{section}.{key}"));
+        }
+        for value in ["28,90", "'28, 90'", "28", "null"] {
+            f.config(&format!("{section}:\n  {key}: {value}\n"));
+            assert!(f.check(&[]).status.success());
+        }
+    }
+}
+
+#[test]
 fn backtest_boolean_refuses_malformed_values() {
     let f = Fixture::new();
     for value in ["flase", "2", "[]", "{}", "null", "''"] {

@@ -130,9 +130,8 @@ pub struct RunConfig {
     pub log_hint: String,
     /// A dead-man's-switch URL pinged after each completed run; empty = off.
     pub heartbeat_url: String,
-    /// Venues whose fills each get a Telegram ping, e.g. `gate`; empty = none (the
-    /// housekeeping mail still lists every fill).
-    pub telegram_fill_venues: Vec<String>,
+    /// Keys the file still sets for the removed Telegram channel; ignored.
+    pub retired: Vec<String>,
 
     // ---- deploy (read by the deploy layer)
     pub deploy: String,
@@ -285,7 +284,7 @@ impl Default for RunConfig {
             mail_name: "rungbot".into(),
             log_hint: "journalctl -u rungbot-run".into(),
             heartbeat_url: String::new(),
-            telegram_fill_venues: Vec::new(),
+            retired: Vec::new(),
             deploy: "off".into(),
             deploy_min_usd: 25.0,
             deploy_max_tranche_usd: 1000.0,
@@ -450,8 +449,18 @@ impl RunConfig {
     pub fn load(path: &Path) -> Result<RunConfig, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        Self::from_yaml(&text, &|k| std::env::var(k).ok())
-            .map_err(|e| format!("{}: {e}", path.display()))
+        let c = Self::from_yaml(&text, &|k| std::env::var(k).ok())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if let Some(w) = c.retired_warning() {
+            eprintln!("WARN: {}: {w}", path.display());
+        }
+        Ok(c)
+    }
+
+    /// The one line that names the ignored Telegram settings, when the file has any.
+    pub fn retired_warning(&self) -> Option<String> {
+        let set = |k: &str| self.notify.get(k).is_some_and(|v| !v.is_null());
+        rungbot_notify::retired::warning(&self.retired, set("email") || set("webhook"))
     }
 
     /// Build from YAML text and an environment lookup.
@@ -578,10 +587,7 @@ impl RunConfig {
             "mail_name" => self.mail_name = v.word(key)?,
             "log_hint" => self.log_hint = v.word(key)?,
             "heartbeat_url" => self.heartbeat_url = v.word(key)?,
-            "telegram_fill_venues" => {
-                self.telegram_fill_venues =
-                    v.list(key)?.into_iter().map(|x| x.to_lowercase()).collect()
-            }
+            "telegram_fill_venues" => self.retired.push(key.into()),
             "deploy" => self.deploy = v.word(key)?.to_lowercase(),
             "deploy_min_usd" => self.deploy_min_usd = v.num(key)?,
             "deploy_max_tranche_usd" => self.deploy_max_tranche_usd = v.num(key)?,
@@ -682,6 +688,11 @@ impl RunConfig {
             "notify" => {
                 if let Raw::Yaml(y) = v {
                     self.notify = to_json(y);
+                    if let Some(n) = self.notify.as_object_mut() {
+                        if n.remove("telegram").is_some() {
+                            self.retired.push("notify.telegram".into());
+                        }
+                    }
                 }
             }
             "dashboard" => {
@@ -708,15 +719,6 @@ impl RunConfig {
                     env_name(key)
                 ));
             }
-        }
-        if let Some(v) = self
-            .telegram_fill_venues
-            .iter()
-            .find(|v| !matches!(v.as_str(), "binance" | "gate" | "revx"))
-        {
-            return Err(format!(
-                "`telegram_fill_venues`: {v:?} is not a venue (binance, gate, revx)"
-            ));
         }
         if self.watchlist.is_empty() {
             return Err("`watchlist` needs at least one coin".into());
@@ -778,7 +780,7 @@ impl RunConfig {
 
     /// `usdc_bag_usd / watchlist size`, or `None` without a bag.
     pub fn base_usd(&self) -> Option<f64> {
-        (self.usdc_bag_usd > 0.0).then(|| self.usdc_bag_usd / self.watchlist.len() as f64)
+        (self.usdc_bag_usd > 0.0).then_some(self.usdc_bag_usd / self.watchlist.len() as f64)
     }
 
     /// Point every state file and the run lock at `dir`, dropping single-file
@@ -1188,15 +1190,31 @@ mod tests {
     }
 
     #[test]
-    fn telegram_fill_venues_read_as_lower_case_venues() {
-        let c = RunConfig::from_yaml(MIN, &no_env).unwrap();
-        assert!(c.telegram_fill_venues.is_empty());
-        let c = RunConfig::from_yaml(&format!("{MIN}telegram_fill_venues: Gate, revx\n"), &no_env)
-            .unwrap();
-        assert_eq!(c.telegram_fill_venues, vec!["gate", "revx"]);
-        let e = RunConfig::from_yaml(&format!("{MIN}telegram_fill_venues: gat\n"), &no_env)
-            .unwrap_err();
-        assert!(e.contains("not a venue"), "{e}");
+    fn an_old_telegram_config_loads_and_is_named_in_one_warning() {
+        let load = |y: &str| RunConfig::from_yaml(&format!("{MIN}{y}"), &no_env).unwrap();
+        assert_eq!(load("").retired_warning(), None);
+
+        let mail = "  email:\n    from: a@example.com\n    to: b@example.com\n";
+        let tg = "  telegram:\n    chat_id: \"42\"\n    quiet_hours: \"22-07\"\n";
+        let c = load(&format!(
+            "telegram_fill_venues: Gate, nowhere\nnotify:\n{mail}{tg}"
+        ));
+        let w = c.retired_warning().unwrap();
+        assert!(
+            w.contains("`telegram_fill_venues` and `notify.telegram`"),
+            "{w}"
+        );
+        assert!(!w.contains("no alert channel"), "{w}");
+        let n: rungbot_notify::Notifier = serde_json::from_value(c.notify.clone()).unwrap();
+        assert!(n.email.is_some());
+
+        for only in [tg, "  telegram: typo\n", "  telegram:\n"] {
+            let c = load(&format!("notify:\n{only}"));
+            let w = c.retired_warning().unwrap();
+            assert!(w.contains("no alert channel is set"), "{w}");
+            let n: rungbot_notify::Notifier = serde_json::from_value(c.notify.clone()).unwrap();
+            assert!(!n.is_configured());
+        }
     }
 
     #[test]

@@ -90,7 +90,7 @@ read as `--json`, and `oppscan`, `theses` and `report` refuse any extra word.
 |---|---|
 | `rungbot plan` | what would I do right now? `--save` advances the ladder |
 | `rungbot plan --steer` | read the market first, apply the bull sell policy |
-| `rungbot plan --notify` | send it to a webhook or Telegram |
+| `rungbot plan --notify` | send it to a webhook, or by email |
 | `rungbot regime` | bull, chop or bear, and which coins are running |
 | `rungbot kpi` | where each coin sits in its own cycle |
 | `rungbot research` | what is deeply dislocated and still earns fees |
@@ -191,11 +191,14 @@ Resend key and the note token are read from the environment, never from the conf
 `report` without `--commit` is a dry run. See `rungbot research help` and
 [`contrib/systemd`](contrib/systemd) for a weekly timer.
 
-**`--notify`** posts to a webhook or Telegram, deduplicated to one message per new signal
-and one reminder a day. The bot token comes from `RUNGBOT_TELEGRAM_TOKEN`, never the
-config. `notify.telegram.quiet_hours: "22-07"` sends every message in those UTC hours
-silently: it still arrives, the phone makes no sound. Every run also records why each coin did nothing; `--save` appends
-`decisions.jsonl` beside the state file.
+**`--notify`** posts to `notify.webhook_url`, or mails `notify.email` when no webhook is
+set, deduplicated to one message per new signal and one reminder a day. The Resend key
+comes from `RESEND_API_KEY`, never the config. Every run also records why each coin did
+nothing; `--save` appends `decisions.jsonl` beside the state file.
+
+rungbot has two alert channels, email and webhook. A config that still names a channel
+removed in 0.9.0 keeps running, and one warning line names the key to delete (see the
+[changelog](CHANGELOG.md)).
 
 ## Watchers
 
@@ -213,8 +216,10 @@ leaves half a file.
 | `froth` | the heat level changes: fear & greed, funding, open interest, BTC's Mayer multiple. |
 | `divergence` | live results fall behind the last backtest, or the drawdown passes its worst window. Once per guard per baseline. |
 
-`daily` runs `froth` then `zone`. Email goes through Resend (`RESEND_API_KEY`), Telegram
-through `RUNGBOT_TELEGRAM_TOKEN`. The watchers read the executor's order journal and a
+`daily` runs `froth` then `zone`. Email goes through Resend (`RESEND_API_KEY`). With no
+email configured, the `regime`, `zone` and `froth` alerts and the notice that a `daily` or
+`divergence` check failed go to `notify.webhook_url`; the `btc` and `divergence` mails
+need email. The watchers read the executor's order journal and a
 balances snapshot from the paths under `watch:`, so `rungbot` still holds no venue key.
 `watch.regime.hist_days`, `watch.regime.confirm_days` and `watch.zone.alt_run_tripwire`
 are whole numbers, in the file and in their environment overrides (`REGIME_HIST_DAYS`,
@@ -313,8 +318,7 @@ housekeeping, the decision log `decisions.jsonl`, one mail per new signal and th
 level alert. `--dry-run` computes and prints without placing, saving or mailing
 anything; a run that finds another holding the lock prints `SKIPPED` and exits 0.
 [`contrib/systemd`](contrib/systemd) runs it every 30 minutes. Every fill goes into
-the housekeeping mail; `telegram_fill_venues: gate` also pings Telegram once for each
-fill on that venue, for a venue whose own order notices are off.
+the housekeeping mail, or into the signal mail when the same run has a new signal.
 
 `rungbot-exec health` answers "is the scheduled run still running?" without calling a
 venue: the last completed run from the decision log, whether the journal reads, the
@@ -416,7 +420,7 @@ never repeated.
 |---|---|
 | [`rungbot-core`](crates/rungbot-core) | The strategy as pure logic. No clock, files or network; compiles to `wasm32`. |
 | [`rungbot`](crates/rungbot) | The `rungbot` binary. Holds no key. |
-| [`rungbot-notify`](crates/rungbot-notify) | Email (Resend), Telegram and webhook, plus signal-notice dedupe. Shared by both binaries; holds no venue key. |
+| [`rungbot-notify`](crates/rungbot-notify) | Email (Resend) and webhook, plus signal-notice dedupe. Shared by both binaries; holds no venue key. |
 | [`rungbot-backtest`](crates/rungbot-backtest) | Backtests and replays as pure computation over price history. |
 | [`rungbot-research`](crates/rungbot-research) | The weekly research pipeline: dislocation screen, fundamentals, unlocks, and an optional LLM verdict with a spend cap. Holds no venue key. |
 | [`rungbot-exec`](crates/rungbot-exec) | The `rungbot-exec` binary. Holds the key. Opt-in. |
@@ -444,3 +448,15 @@ which is why sizes are percentages. It *is* an executor, but only once you insta
 `rungbot-exec` and arm it — the ladder on its own places nothing.
 
 MIT. See [LICENSE](LICENSE).
+
+## Configuration parsing
+
+- Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.
+- Sibling keys in a YAML mapping must use the same indentation; different mappings may still use different widths.
+- YAML indentation uses spaces; a tab in indentation is reported with its line number.
+- Quoted YAML values require a closing quote and cannot have extra text after it; errors name the input line.
+- A hash starts a YAML comment only after whitespace; URL fragments and apostrophes in plain values keep their text.
+- Double-quoted YAML values decode standard escapes and Unicode; use doubled backslashes in a double-quoted Windows path, or single quotes for a literal path.
+- Single-quoted YAML uses two apostrophes for one literal apostrophe and preserves backslashes exactly.
+- The notify.email section must be a mapping.
+- Comma-separated numeric lists reject leading, trailing or repeated commas and blank entries; null still selects the default.

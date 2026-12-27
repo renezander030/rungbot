@@ -601,7 +601,8 @@ pub fn run(_cfg: &RunConfig, d: &DashConfig, io: &mut Io) -> Result<(), String> 
     crate::store::write_atomic(&d.wallet_state_path(), &state.dumps(None))?;
     crate::store::write_atomic(&d.wallet_last_good_path(), &last_good.dumps(None))?;
     for a in &alerts {
-        io.outbox.telegram(&format!("Wallet unbond alert. {a}"));
+        io.outbox
+            .alert("Wallet unbond alert", &format!("Wallet unbond alert. {a}"));
     }
     let mut line = format!(
         "wrote {} | {n_rows} wallets | ${} | staked {}% | of all {}% | alerts {} | errors {}",

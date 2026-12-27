@@ -221,7 +221,7 @@ impl Outbox for Pings {
     fn email(&self, _: &str, _: &str, _: Option<&str>) -> bool {
         false
     }
-    fn telegram(&self, text: &str) {
+    fn alert(&self, _: &str, text: &str) {
         self.0.borrow_mut().push(text.to_string());
     }
 }

@@ -287,9 +287,9 @@ pub fn compute(
             row.odds.insert(
                 h.to_string(),
                 Odds {
-                    all: (a_n > 0).then(|| a_hit as f64 / a_n as f64),
+                    all: (a_n > 0).then_some(a_hit as f64 / a_n as f64),
                     all_n: a_n,
-                    now: (l_n > 0).then(|| l_hit as f64 / l_n as f64),
+                    now: (l_n > 0).then_some(l_hit as f64 / l_n as f64),
                     now_n: l_n,
                 },
             );

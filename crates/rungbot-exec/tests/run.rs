@@ -2,11 +2,11 @@
 //! outputs (`tests/golden/run.json`).
 //!
 //! Each scenario is a sequence of runs over one state directory. A run drives
-//! [`run::run_locked`] against scripted venues, tickers, daily closes, a mail/Telegram
+//! [`run::run_locked`] against scripted venues, tickers, daily closes, a mail
 //! capture, and deploy/audit stubs, with the clock fixed, and must reproduce:
 //!
 //! * stdout and stderr, line for line;
-//! * every mail (subject, text and HTML) and every Telegram ping, byte for byte;
+//! * every mail (subject, text and HTML), byte for byte;
 //! * the orders and cancels sent to the venues, and the retry sleeps;
 //! * the exit code;
 //! * every state file afterwards: the decision log, the journal archive and the notice
@@ -347,7 +347,7 @@ impl Market for FakeMarket {
 struct Capture {
     ok: bool,
     mails: RefCell<Vec<Value>>,
-    pings: RefCell<Vec<String>>,
+    alerts: RefCell<Vec<String>>,
 }
 
 impl Outbox for Capture {
@@ -357,8 +357,8 @@ impl Outbox for Capture {
             .push(json!({"subject": subject, "text": text, "html": html}));
         self.ok
     }
-    fn telegram(&self, text: &str) {
-        self.pings
+    fn alert(&self, _: &str, text: &str) {
+        self.alerts
             .borrow_mut()
             .push(text.chars().take(3900).collect());
     }
@@ -383,8 +383,6 @@ fn result_of(v: &Value) -> RunResult {
         warn: o("warn"),
         err: o("err"),
         info: o("info"),
-        // The deploy layer books no fill; housekeeping tags its own.
-        fill: None,
     }
 }
 
@@ -477,7 +475,7 @@ fn put(path: &Path, v: &Value) {
 }
 
 fn yaml_for(sc: &Value, dir: &Path) -> String {
-    let mut y = format!("state_dir: \"{}\"\nwatchlist:\n", dir.display());
+    let mut y = format!("state_dir: '{}'\nwatchlist:\n", dir.display());
     for w in sc["watchlist"].as_array().unwrap() {
         y.push_str(&format!("  {}: {}\n", s(&w[0]), s(&w[1])));
     }
@@ -571,7 +569,7 @@ struct Ran {
     out: String,
     err: String,
     mails: Vec<Value>,
-    pings: Vec<String>,
+    alerts: Vec<String>,
     calls: Vec<Value>,
     sleeps: Vec<f64>,
 }
@@ -682,7 +680,7 @@ fn drive(sc: &Value, run: &Value, dir: &Path, yaml: &str, at: &str, fault: &Faul
     };
     drop(lock_hold);
     let mails = outbox.mails.borrow().clone();
-    let pings = outbox.pings.borrow().clone();
+    let alerts = outbox.alerts.borrow().clone();
     let calls = calls.borrow().clone();
     let sleeps = sleeps.borrow().clone();
     Ran {
@@ -690,7 +688,7 @@ fn drive(sc: &Value, run: &Value, dir: &Path, yaml: &str, at: &str, fault: &Faul
         out: String::from_utf8_lossy(&out).into_owned(),
         err: String::from_utf8_lossy(&err).into_owned(),
         mails,
-        pings,
+        alerts,
         calls,
         sleeps,
     }
@@ -755,8 +753,8 @@ fn replay(sc: &Value, failures: &mut Vec<String>) {
                 ));
             }
         }
-        let pings: Vec<Value> = ran.pings.iter().map(|p| json!(norm(p))).collect();
-        check(same(&run["telegram"], &Value::Array(pings), "telegram"));
+        // Everything a run has to say is in its mails.
+        check(same(&json!([]), &json!(ran.alerts), "alerts"));
         check(same(
             &run["calls"],
             &Value::Array(ran.calls.clone()),
@@ -855,7 +853,7 @@ fn the_example_config_loads() {
     ));
     assert_eq!(c.deploy, "off");
     let n: rungbot_notify::Notifier = serde_json::from_value(c.notify.clone()).unwrap();
-    assert!(n.email.is_some() && n.telegram.is_some());
+    assert!(n.email.is_some() && c.retired.is_empty());
 }
 
 // ------------------------------------------------------------------ injected faults
@@ -1061,7 +1059,7 @@ fn shadow_writes(out: &str) -> Vec<(String, String, String)> {
 /// that panic on any placement or cancel. The golden's live runs place market buys,
 /// paired and repriced limit sells, retries, cover restores and cancels; the shadow
 /// must reach each of those writes, simulate it and send none, and send no mail or
-/// ping. On a scenario's first run, where the state is still the golden's, the shadow
+/// alert. On a scenario's first run, where the state is still the golden's, the shadow
 /// simulates every write the live run sent, in order.
 #[test]
 #[cfg_attr(windows, ignore = "reference texts carry POSIX paths")]
@@ -1089,7 +1087,7 @@ fn a_shadow_run_sends_no_venue_write_and_no_mail() {
             );
             assert!(ran.calls.is_empty(), "{at}: {:?}", ran.calls);
             assert!(ran.mails.is_empty(), "{at}: a mail was sent");
-            assert!(ran.pings.is_empty(), "{at}: a ping was sent");
+            assert!(ran.alerts.is_empty(), "{at}: an alert was sent");
             let live = live_writes(run);
             let sim = shadow_writes(&ran.out);
             if run["lock_held"].as_bool() != Some(true) {
@@ -1156,7 +1154,7 @@ fn a_dry_run_preview_never_touches_a_venue() {
                 "{at}: the preview panicked\n{}",
                 ran.err
             );
-            assert!(ran.calls.is_empty() && ran.mails.is_empty() && ran.pings.is_empty());
+            assert!(ran.calls.is_empty() && ran.mails.is_empty() && ran.alerts.is_empty());
             for (f, was) in before {
                 if f == "regime-state.json" || f == "regime-history.json" {
                     continue; // the market cache, read-only on venues

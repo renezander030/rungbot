@@ -5,6 +5,6 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-# Resend and Telegram credentials, e.g. RESEND_API_KEY=... and RUNGBOT_TELEGRAM_TOKEN=...
+# The Resend key, e.g. RESEND_API_KEY=...
 EnvironmentFile=-%h/.config/rungbot/env
 ExecStart=%h/.cargo/bin/rungbot watch divergence --config %h/.config/rungbot/watchlist.yaml

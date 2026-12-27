@@ -5,8 +5,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-# Venue keys and mail/Telegram credentials, e.g. RUNGBOT_GATE_KEY=...,
-# RUNGBOT_GATE_SECRET=..., RESEND_API_KEY=... and RUNGBOT_TELEGRAM_TOKEN=...
+# Venue keys and the mail key, e.g. RUNGBOT_GATE_KEY=..., RUNGBOT_GATE_SECRET=...
+# and RESEND_API_KEY=...
 EnvironmentFile=-%h/.config/rungbot/env
 ExecStart=%h/.cargo/bin/rungbot-exec run --config %h/.config/rungbot/run.yaml
 # A run that finds another one holding the lock waits run_lock_wait seconds, then

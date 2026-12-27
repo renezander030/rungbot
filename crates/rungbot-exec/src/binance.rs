@@ -257,7 +257,7 @@ pub fn parse_order(r: &Value) -> Result<ParsedOrder, VenueError> {
         status,
         base_qty: Some(ex),
         quote: cq,
-        avg_price: (ex != 0.0).then(|| cq / ex),
+        avg_price: (ex != 0.0).then_some(cq / ex),
         price: (price != 0.0).then_some(price),
         fee,
         fee_asset,

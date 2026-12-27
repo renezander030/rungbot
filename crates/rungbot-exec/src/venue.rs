@@ -145,7 +145,7 @@ pub fn step_from_precision(p: i64) -> f64 {
 /// The bid-ask spread as a percent of the mid price; `None` for a book that is empty or
 /// crossed (no bid, or an ask below the bid).
 pub fn spread_pct(bid: f64, ask: f64) -> Option<f64> {
-    (bid > 0.0 && ask >= bid).then(|| (ask - bid) / ((ask + bid) / 2.0) * 100.0)
+    (bid > 0.0 && ask >= bid).then_some((ask - bid) / ((ask + bid) / 2.0) * 100.0)
 }
 
 /// `floor(x / step) * step`, or `x` unchanged for a zero step. Round down, never up:
