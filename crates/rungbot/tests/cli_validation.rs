@@ -69,6 +69,47 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn notification_sections_and_booleans_require_their_declared_types() {
+    let f = Fixture::new();
+    for spec in ["telegram: typo", "telegram: []", "email: typo", "email: []"] {
+        f.config(&format!("notify:\n  {spec}\n"));
+        f.refused(f.check(&[]), 2, "must be a mapping");
+    }
+    for key in ["host_prefix", "disable_notification"] {
+        for value in ["typo", "2", "null", "[]", "{}", "'false'"] {
+            f.config(&format!(
+                "notify:\n  telegram:\n    chat_id: test\n    {key}: {value}\n"
+            ));
+            f.refused(f.check(&[]), 2, &format!("notify.telegram.{key}"));
+        }
+    }
+    for value in ["true", "false", "on", "off", "yes", "no"] {
+        f.config(&format!(
+            "notify:\n  telegram:\n    chat_id: test\n    host_prefix: {value}\n    disable_notification: {value}\n"
+        ));
+        assert!(f
+            .check(&[("RUNGBOT_TELEGRAM_TOKEN", "dummy-test-token")])
+            .status
+            .success());
+    }
+}
+
+#[test]
+fn numeric_lists_refuse_empty_elements() {
+    let f = Fixture::new();
+    for (section, key) in [("backtest", "windows"), ("sellpolicy", "tranches")] {
+        for value in ["28,,90", ",28", "28,", "'28, ,90'", "''", "','"] {
+            f.config(&format!("{section}:\n  {key}: {value}\n"));
+            f.refused(f.check(&[]), 2, &format!("{section}.{key}"));
+        }
+        for value in ["28,90", "'28, 90'", "28", "null"] {
+            f.config(&format!("{section}:\n  {key}: {value}\n"));
+            assert!(f.check(&[]).status.success());
+        }
+    }
+}
+
+#[test]
 fn backtest_boolean_refuses_malformed_values() {
     let f = Fixture::new();
     for value in ["flase", "2", "[]", "{}", "null", "''"] {

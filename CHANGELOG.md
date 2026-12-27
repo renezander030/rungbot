@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.7
+
+- Comma-separated numeric lists reject leading, trailing or repeated commas and blank entries; null still selects the default.
+- The notify.email and notify.telegram sections must be mappings; Telegram host_prefix and disable_notification must be unquoted YAML booleans such as true or false.
+- Single-quoted YAML uses two apostrophes for one literal apostrophe and preserves backslashes exactly.
+- Double-quoted YAML values decode standard escapes and Unicode; use doubled backslashes in a double-quoted Windows path, or single quotes for a literal path.
+- A hash starts a YAML comment only after whitespace; URL fragments and apostrophes in plain values keep their text.
+- Quoted YAML values require a closing quote and cannot have extra text after it; errors name the input line.
+- YAML indentation uses spaces; a tab in indentation is reported with its line number.
+- Sibling keys in a YAML mapping must use the same indentation; different mappings may still use different widths.
+- Indented children below a scalar value are rejected with a line number instead of being read as sibling settings.
+
 ## 0.8.6
 
 Mistyped input now stops with a message that names it, instead of running with a value you did not mean.

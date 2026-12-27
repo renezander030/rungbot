@@ -342,6 +342,22 @@ fn watch_from(node: Option<&Yaml>) -> Result<WatchConfig, ConfigError> {
 fn notifier_from(node: Option<&Yaml>) -> Result<Notifier, ConfigError> {
     let mut out = Notifier::default();
     let Some(n) = node else { return Ok(out) };
+    for key in ["email", "telegram"] {
+        if let Some(section) = n.get(key) {
+            if !section.is_null() && section.as_map().is_none() {
+                return err(format!("`notify.{key}` must be a mapping"));
+            }
+        }
+    }
+    let telegram = n.get("telegram");
+    let host_prefix = boolean(
+        telegram.and_then(|t| t.get("host_prefix")),
+        "notify.telegram.host_prefix",
+    )?;
+    let disable_notification = boolean(
+        telegram.and_then(|t| t.get("disable_notification")),
+        "notify.telegram.disable_notification",
+    )?;
     if let Some(e) = n.get("email") {
         let (Some(from), Some(to)) = (text(e.get("from")), text(e.get("to"))) else {
             return err("`notify.email` needs `from` and `to`");
@@ -363,21 +379,29 @@ fn notifier_from(node: Option<&Yaml>) -> Result<Notifier, ConfigError> {
             if let Some(k) = text(tg.get("token_env")) {
                 t.token_env = k;
             }
-            if let Some(Yaml::Bool(b)) = tg.get("host_prefix") {
-                t.host_prefix = *b;
-            }
-            if let Some(Yaml::Bool(b)) = tg.get("disable_notification") {
-                t.disable_notification = *b;
-            }
             if let Some(q) = text(tg.get("quiet_hours")) {
                 rungbot_notify::telegram::quiet_hours_contain(&q, 0)
                     .map_err(|e| ConfigError(format!("notify.telegram.{e}")))?;
                 t.quiet_hours = Some(q);
             }
         }
+        if let Some(b) = host_prefix {
+            t.host_prefix = b;
+        }
+        if let Some(b) = disable_notification {
+            t.disable_notification = b;
+        }
         out.telegram = Some(t);
     }
     Ok(out)
+}
+
+fn boolean(node: Option<&Yaml>, what: &str) -> Result<Option<bool>, ConfigError> {
+    match node {
+        None => Ok(None),
+        Some(Yaml::Bool(b)) => Ok(Some(*b)),
+        Some(_) => err(format!("`{what}` must be a boolean (on or off)")),
+    }
 }
 
 fn str_list(node: Option<&Yaml>) -> Vec<String> {
@@ -400,7 +424,10 @@ fn num_list(node: Option<&Yaml>, what: &str) -> Result<Option<Vec<f64>>, ConfigE
         .as_str()
         .ok_or_else(|| ConfigError(format!("`{what}` must be a comma-separated number list")))?;
     let mut out = Vec::new();
-    for part in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+    for part in v.split(',').map(str::trim) {
+        if part.is_empty() {
+            return err(format!("`{what}` must not contain empty list entries"));
+        }
         out.push(
             part.parse::<f64>()
                 .map_err(|e| ConfigError(format!("`{what}`: {part:?} is not a number: {e}")))?,

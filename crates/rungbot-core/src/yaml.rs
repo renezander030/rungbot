@@ -71,47 +71,125 @@ impl Yaml {
     }
 }
 
-fn scalar(raw: &str) -> Yaml {
+fn double_quoted(raw: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let escape = chars.next().ok_or("incomplete quoted scalar escape")?;
+        out.push(match escape {
+            '0' => '\0',
+            'a' => '\u{7}',
+            'b' => '\u{8}',
+            't' | '\t' => '\t',
+            'n' => '\n',
+            'v' => '\u{b}',
+            'f' => '\u{c}',
+            'r' => '\r',
+            'e' => '\u{1b}',
+            ' ' | '"' | '/' | '\\' => escape,
+            'N' => '\u{85}',
+            '_' => '\u{a0}',
+            'L' => '\u{2028}',
+            'P' => '\u{2029}',
+            'x' | 'u' | 'U' => {
+                let count = match escape {
+                    'x' => 2,
+                    'u' => 4,
+                    _ => 8,
+                };
+                let digits: String = chars.by_ref().take(count).collect();
+                if digits.len() != count || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("invalid hexadecimal quoted scalar escape".into());
+                }
+                u32::from_str_radix(&digits, 16)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .ok_or("invalid Unicode quoted scalar escape")?
+            }
+            _ => return Err(format!("unknown quoted scalar escape \\{escape}")),
+        });
+    }
+    Ok(out)
+}
+
+fn scalar(raw: &str) -> Result<Yaml, String> {
     let v = raw.trim();
     if v.is_empty() || v == "~" || v == "null" {
-        return Yaml::Null;
+        return Ok(Yaml::Null);
     }
     let bytes = v.as_bytes();
-    if v.len() > 1 && (bytes[0] == b'"' || bytes[0] == b'\'') && bytes[bytes.len() - 1] == bytes[0]
-    {
-        return Yaml::Str(v[1..v.len() - 1].to_string());
+    if bytes[0] == b'"' || bytes[0] == b'\'' {
+        let quote = bytes[0];
+        let mut i = 1;
+        while i < bytes.len() {
+            if quote == b'"' && bytes[i] == b'\\' {
+                i += 2;
+                continue;
+            }
+            if bytes[i] == quote {
+                if quote == b'\'' && bytes.get(i + 1) == Some(&quote) {
+                    i += 2;
+                    continue;
+                }
+                if !v[i + 1..].trim().is_empty() {
+                    return Err("unexpected text after quoted scalar".into());
+                }
+                let content = &v[1..i];
+                return Ok(Yaml::Str(if quote == b'"' {
+                    double_quoted(content)?
+                } else {
+                    content.replace("''", "'")
+                }));
+            }
+            i += 1;
+        }
+        return Err("unterminated quoted scalar".into());
     }
     // Flow style (`{a: 1}` / `[1, 2]`) is not supported. Without this it would parse as
     // a string and surface much later as a confusing type error.
     if bytes[0] == b'{' || bytes[0] == b'[' {
-        return Yaml::Flow(v.to_string());
+        return Ok(Yaml::Flow(v.to_string()));
     }
     match v.to_ascii_lowercase().as_str() {
-        "true" | "yes" | "on" | "y" => return Yaml::Bool(true),
-        "false" | "no" | "off" | "n" => return Yaml::Bool(false),
+        "true" | "yes" | "on" | "y" => return Ok(Yaml::Bool(true)),
+        "false" | "no" | "off" | "n" => return Ok(Yaml::Bool(false)),
         _ => {}
     }
     if let Ok(n) = v.parse::<f64>() {
         if n.is_finite() {
-            return Yaml::Num(n);
+            return Ok(Yaml::Num(n));
         }
     }
-    Yaml::Str(v.to_string())
+    Ok(Yaml::Str(v.to_string()))
 }
 
 /// Strip a `#` comment that is not inside quotes.
 fn strip_comment(line: &str) -> &str {
     let bytes = line.as_bytes();
+    let value_start = line.find(':').map(|colon| {
+        let rest = &line[colon + 1..];
+        colon + 1 + rest.len() - rest.trim_start().len()
+    });
     let (mut quote, mut i) = (0u8, 0usize);
     while i < bytes.len() {
         let c = bytes[i];
         if quote != 0 {
+            if (quote == b'"' && c == b'\\')
+                || (quote == b'\'' && c == quote && bytes.get(i + 1) == Some(&quote))
+            {
+                i += 2;
+                continue;
+            }
             if c == quote {
                 quote = 0;
             }
-        } else if c == b'"' || c == b'\'' {
+        } else if value_start == Some(i) && (c == b'"' || c == b'\'') {
             quote = c;
-        } else if c == b'#' {
+        } else if c == b'#' && (i == 0 || bytes[i - 1].is_ascii_whitespace()) {
             return &line[..i];
         }
         i += 1;
@@ -123,6 +201,8 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
     // (indent, path into the tree) — the stack of open blocks.
     let mut root: Vec<(String, Yaml)> = Vec::new();
     let mut stack: Vec<(usize, Vec<String>)> = vec![(usize::MAX, Vec::new())];
+    let mut previous: Option<(usize, bool)> = None;
+    let mut sibling_indents = std::collections::BTreeMap::new();
 
     for (lineno, raw) in text.lines().enumerate() {
         let lineno = lineno + 1;
@@ -136,6 +216,16 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
             ));
         }
         let indent = line.len() - line.trim_start().len();
+        if line[..indent].contains('\t') {
+            return Err(format!(
+                "line {lineno}: tabs cannot be used for YAML indentation"
+            ));
+        }
+        if previous.is_some_and(|(level, block)| indent > level && !block) {
+            return Err(format!(
+                "line {lineno}: invalid indentation: a scalar cannot have children"
+            ));
+        }
         let trimmed = line.trim();
         let Some(colon) = trimmed.find(':') else {
             return Err(format!(
@@ -152,12 +242,19 @@ pub fn parse(text: &str) -> Result<Yaml, String> {
             stack.pop();
         }
         let path = stack[stack.len() - 1].1.clone();
+        let level = sibling_indents.entry(path.clone()).or_insert(indent);
+        if *level != indent {
+            return Err(format!(
+                "line {lineno}: inconsistent indentation within a mapping"
+            ));
+        }
         let value = if rest.is_empty() {
             Yaml::Map(Vec::new())
         } else {
-            scalar(rest)
+            scalar(rest).map_err(|e| format!("line {lineno}: {e}"))?
         };
         let is_block = rest.is_empty();
+        previous = Some((indent, is_block));
 
         insert_at(&mut root, &path, key.clone(), value)
             .map_err(|e| format!("line {lineno}: {e}"))?;
