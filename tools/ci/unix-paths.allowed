@@ -1,0 +1,10 @@
+# Unix paths and programs in the Rust sources that Windows never opens or starts.
+# tools/ci/windows.sh paths fails when this list and the sources differ.
+"/tmp"
+"/tmp/a.yaml"
+"/tmp/cfg"
+"/tmp/cfg/rungbot/gate.env"
+"/tmp/j.json"
+"/tmp/r"
+Command::new("cmd"
+Command::new("sh"
