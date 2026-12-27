@@ -49,23 +49,13 @@ fn email_bodies_are_byte_identical_to_the_python_sender() {
 }
 
 #[test]
-fn the_telegram_cut_is_the_python_slice() {
-    let g: Value = serde_json::from_str(include_str!("../tests/golden/telegram_cut.json")).unwrap();
-    let cut = crate::http::head(
-        g["input"].as_str().unwrap(),
-        crate::telegram::DEFAULT_MAX_CHARS,
-    );
-    assert_eq!(cut, g["cut_3900"].as_str().unwrap());
-}
-
-#[test]
 fn delivery_lines_match_the_watchers() {
     let g: Vec<Value> =
         serde_json::from_str(include_str!("../tests/golden/delivery_lines.json")).unwrap();
     for c in g {
         let d = Delivery {
-            email: c["email"].as_bool().unwrap(),
-            telegram: c["telegram"].as_bool().unwrap(),
+            channel: "email",
+            ok: c["email"].as_bool().unwrap(),
         };
         assert_eq!(
             d.log_line(c["subject"].as_str().unwrap()),

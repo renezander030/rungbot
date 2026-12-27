@@ -1,10 +1,9 @@
 //! `rungbot-notify` — getting a message to a person, shared by the `rungbot` and
 //! `rungbot-exec` binaries.
 //!
-//! Three channels, each a plain HTTPS POST:
+//! Two channels, each a plain HTTPS POST:
 //!
 //! * [`email`] — the Resend HTTP API, text with an optional HTML part.
-//! * [`telegram`] — a bot `sendMessage`, plain text.
 //! * [`webhook`] — a JSON POST to any URL.
 //!
 //! [`Notifier`] is the config block that names them, deserializable from YAML. Secrets
@@ -32,8 +31,8 @@ pub mod email;
 mod golden_tests;
 pub mod http;
 pub mod pyjson;
+pub mod retired;
 pub mod signal_notices;
-pub mod telegram;
 #[cfg(test)]
 mod testenv;
 pub mod webhook;
@@ -41,7 +40,6 @@ pub mod webhook;
 pub use config::{Delivery, Notifier};
 pub use email::{EmailConfig, EmailMessage};
 pub use http::{HttpRequest, HttpResponse};
-pub use telegram::TelegramConfig;
 pub use webhook::WebhookConfig;
 
 /// The User-Agent every request sends unless its channel config names another.

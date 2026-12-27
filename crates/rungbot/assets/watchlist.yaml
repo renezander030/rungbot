@@ -67,15 +67,12 @@ research:
   #   project_id: "your-project-id"
 
 # --- Notifications (optional) --------------------------------------------------
-# The Telegram bot token is read from RUNGBOT_TELEGRAM_TOKEN, never from this file.
+# The Resend key is read from RESEND_API_KEY, never from this file.
 # notify:
 #   webhook_url: https://example.com/hook
-#   telegram_chat_id: "123456789"
 #   email:                        # used by `rungbot watch`; key from RESEND_API_KEY
 #     from: rungbot@example.com
 #     to: you@example.com
-#   telegram:
-#     chat_id: "123456789"        # token from RUNGBOT_TELEGRAM_TOKEN
 
 # --- Watchers (optional, for `rungbot watch`) -----------------------------------
 # Read-only: they mail you, they never place or cancel anything.

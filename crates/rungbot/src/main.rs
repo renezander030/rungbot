@@ -56,7 +56,7 @@ PLAN OPTIONS:
   --now      epoch seconds, for reproducible runs
   --steer    read the market regime and apply the sell policy
   --armed    comma-separated coins to force a one-shot armed exit on
-  --notify   send the result to the configured webhook or Telegram
+  --notify   send the result to the configured webhook, or by email without one
 
 CHECK:
   check       load the config and state, name unknown keys, confirm the notify
@@ -69,7 +69,7 @@ WATCH:
   zone        resting deploy zones: RUN-gate flips, stale rungs, idle cash
   froth       daily crowding signals and the BTC blow-off arming
   divergence  the live book against the last backtest's expectation
-  daily       froth, then zone; a watcher that fails says so on Telegram
+  daily       froth, then zone; a watcher that fails says so by email or webhook
   --dry-run   print what would be sent; send and write nothing
   --force     re-send the current picture
   --preview   (zone) render every mail shape from fixtures
@@ -79,7 +79,6 @@ ENVIRONMENT:
   RUNGBOT_CONFIG      default config path
   RUNGBOT_STATE       default state path
   RUNGBOT_ARMED       comma-separated coins to arm
-  RUNGBOT_TELEGRAM_TOKEN   bot token; never read from the config file
 ";
 
 /// Every flag any command reads. Anything else is refused, so a typo cannot fall back
@@ -343,6 +342,9 @@ fn cmd_init(args: &Args) -> Result<(), Failure> {
 fn load_config(args: &Args) -> Result<config_file::CliConfig, Failure> {
     let path = args.path("config", state::default_config_path);
     let cfg = config_file::load(&path).map_err(|e| Failure::Config(e.0))?;
+    if let Some(w) = cfg.retired_warning() {
+        eprintln!("warning: {}: {w}", path.display());
+    }
     if let Ok(text) = std::fs::read_to_string(&path) {
         for w in config_file::unknown_keys(&text) {
             eprintln!("warning: {}: {w}", path.display());
@@ -386,6 +388,9 @@ fn check_lines(
             format!("{u}: the setting it names keeps its default"),
         ));
     }
+    if let Some(w) = cfg.retired_warning() {
+        out.push((Level::Warn, w));
+    }
     for c in coins.iter().filter(|c| c.entry.is_none()) {
         out.push((
             Level::Note,
@@ -421,22 +426,6 @@ fn check_lines(
     }
 
     let set = |k: &str| env(k).is_some_and(|v| !v.trim().is_empty());
-    let tg_env = cfg
-        .notifier
-        .telegram
-        .as_ref()
-        .map(|t| t.token_env.clone())
-        .unwrap_or_else(|| notify::TELEGRAM_TOKEN_ENV.to_string());
-    if cfg.notify.telegram_chat_id.is_some() || cfg.notifier.telegram.is_some() {
-        if set(&tg_env) {
-            out.push((Level::Ok, format!("Telegram: chat set, {tg_env} set")));
-        } else {
-            out.push((
-                Level::Fail,
-                format!("Telegram: a chat is configured but {tg_env} is not set"),
-            ));
-        }
-    }
     if let Some(e) = &cfg.notifier.email {
         let file = e
             .api_key_file
@@ -732,9 +721,13 @@ fn notify_run(
     now: f64,
     quiet: bool,
 ) -> Result<(), Failure> {
-    if !cfg.notify.is_configured() {
+    if !cfg.notifier.is_configured() {
+        // An old config whose only channel was Telegram still runs: the load warned.
+        if !cfg.retired.is_empty() {
+            return Ok(());
+        }
         return Err(Failure::Config(
-            "--notify needs a `notify:` section with a webhook_url or telegram_chat_id".into(),
+            "--notify needs a `notify:` section with a webhook_url or an email".into(),
         ));
     }
     // Dedupe: one message per new signal, one reminder a day, never a 30-minute loop.
@@ -758,6 +751,17 @@ fn notify_run(
     }
 
     let text = notify::summary(out);
+    if !cfg.notify.is_configured() {
+        let subject = format!(
+            "rungbot: {} buy, {} sell, {} error(s)",
+            out.buys.len(),
+            out.sells.len(),
+            out.errors.len()
+        );
+        if cfg.notifier.alert(&subject, &text).ok && !quiet {
+            println!("(notify: sent via email)");
+        }
+    }
     for (channel, res) in notify::send(&cfg.notify, out, &text) {
         match res {
             Ok(()) => {
@@ -793,6 +797,7 @@ fn cmd_watch(args: &Args) -> Result<(), Failure> {
             &cfg,
             "divergence check",
             "live-vs-backtest drift is not being checked.",
+            flags.dry_run || std::env::var("DRY_RUN").as_deref() == Ok("1"),
             || watch::divergence(&cfg, &paths, flags),
         ),
         Some("daily") => {
@@ -800,12 +805,14 @@ fn cmd_watch(args: &Args) -> Result<(), Failure> {
                 &cfg,
                 "froth watch",
                 "froth alerts are not being checked.",
+                flags.dry_run,
                 || watch::froth(&cfg, &paths, flags),
             );
             let b = watch::run_reported(
                 &cfg,
                 "zone watch",
                 "RUN-flip / stale-rung / idle-cash tripwires are not being checked.",
+                flags.dry_run,
                 || watch::zone(&cfg, &paths, flags),
             );
             a.max(b)
@@ -1144,16 +1151,16 @@ mod tests {
         config_file::from_str(text).unwrap()
     }
 
-    const TG: &str = "notify:\n  telegram_chat_id: \"42\"\ncoins:\n  BTC:\n    venue: binance\n    pair: BTCUSDT\n    entry: 1\n  ETH:\n    venue: binance\n    pair: ETHUSDT\n";
+    const MAIL: &str = "notify:\n  email:\n    from: a@example.com\n    to: b@example.com\ncoins:\n  BTC:\n    venue: binance\n    pair: BTCUSDT\n    entry: 1\n  ETH:\n    venue: binance\n    pair: ETHUSDT\n";
 
     #[test]
-    fn check_fails_a_telegram_chat_without_its_token() {
+    fn check_fails_an_email_without_its_key() {
         let missing = std::env::temp_dir().join("rungbot-check-no-state.json");
         let none = |_: &str| None;
-        let lines = check_lines(&cfg(TG), &[], &missing, &none);
+        let lines = check_lines(&cfg(MAIL), &[], &missing, &none);
         assert!(lines
             .iter()
-            .any(|(l, m)| *l == Level::Fail && m.contains("RUNGBOT_TELEGRAM_TOKEN")));
+            .any(|(l, m)| *l == Level::Fail && m.contains("RESEND_API_KEY")));
         assert!(lines
             .iter()
             .any(|(l, m)| *l == Level::Note && m.starts_with("ETH: no entry")));
@@ -1161,8 +1168,8 @@ mod tests {
             .iter()
             .any(|(l, m)| *l == Level::Note && m.starts_with("no state yet")));
 
-        let token = |k: &str| (k == "RUNGBOT_TELEGRAM_TOKEN").then(|| "t".to_string());
-        let lines = check_lines(&cfg(TG), &[], &missing, &token);
+        let token = |k: &str| (k == "RESEND_API_KEY").then(|| "t".to_string());
+        let lines = check_lines(&cfg(MAIL), &[], &missing, &token);
         assert!(lines.iter().all(|(l, _)| *l != Level::Fail), "{lines:?}");
     }
 
@@ -1172,12 +1179,12 @@ mod tests {
             std::env::temp_dir().join(format!("rungbot-check-state-{}.json", std::process::id()));
         std::fs::write(&p, "{ not json").unwrap();
         let token = |_: &str| Some("t".to_string());
-        let lines = check_lines(&cfg(TG), &[], &p, &token);
+        let lines = check_lines(&cfg(MAIL), &[], &p, &token);
         assert!(lines
             .iter()
             .any(|(l, m)| *l == Level::Fail && m.contains("does not parse")));
         std::fs::write(&p, "{}").unwrap();
-        let lines = check_lines(&cfg(TG), &["unknown key `x`".into()], &p, &token);
+        let lines = check_lines(&cfg(MAIL), &["unknown key `x`".into()], &p, &token);
         assert!(lines.iter().all(|(l, _)| *l != Level::Fail), "{lines:?}");
         assert!(lines
             .iter()

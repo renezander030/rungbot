@@ -377,13 +377,39 @@ fn regime_watch_message() {
     }
 }
 
-fn sent_line(email: bool, tg: bool, subject: &str) -> String {
-    let py = |x: bool| if x { "True" } else { "False" };
-    format!(
-        "sent: email={} telegram={} | {subject}\n",
-        py(email),
-        py(tg)
+fn sent_line(email: bool, subject: &str) -> String {
+    let py = if email { "True" } else { "False" };
+    format!("sent: email={py} | {subject}\n")
+}
+
+/// The reference also sent every message to a second channel this port no longer has. A
+/// recorded run counts as delivered when either channel took the message; that second
+/// channel's own part of the recording is left out before the comparison.
+fn delivered(c: &Json) -> bool {
+    b(c, "email_ok") || b(c, "tg_ok")
+}
+
+fn mail_only_sent(c: &Json) -> Json {
+    let mails = at(c, "sent").items().iter();
+    Json::Arr(
+        mails
+            .filter(|m| m.items()[0].as_str() == Some("email"))
+            .cloned()
+            .collect(),
     )
+}
+
+fn mail_only_stdout(c: &Json) -> String {
+    let recorded = s(c, "stdout");
+    match recorded.split_once(" | ") {
+        Some((head, subject)) if head.starts_with("sent: email=") => {
+            let py = |k| if b(c, k) { "True" } else { "False" };
+            let both = format!("sent: email={} telegram={}", py("email_ok"), py("tg_ok"));
+            assert_eq!(head, both);
+            sent_line(delivered(c), subject.trim_end_matches('\n'))
+        }
+        _ => recorded.to_string(),
+    }
 }
 
 #[test]
@@ -416,21 +442,16 @@ fn regime_watch_run() {
                         subject.as_str().into(),
                         text.as_str().into(),
                     ]));
-                    sent.push(Json::Arr(vec![
-                        "tg".into(),
-                        Json::Null,
-                        text.as_str().into(),
-                    ]));
-                    let (e, t) = (b(c, "email_ok"), b(c, "tg_ok"));
-                    if e || t {
+                    let ok = delivered(c);
+                    if ok {
                         regime_state::mark_notified(&mut hist, &sh.label, &sh.stage);
                     }
-                    stdout = sent_line(e, t, &subject);
+                    stdout = sent_line(ok, &subject);
                 }
             }
         }
-        assert_eq!(stdout, s(c, "stdout"));
-        assert_eq!(&Json::Arr(sent), at(c, "sent"));
+        assert_eq!(stdout, mail_only_stdout(c));
+        assert_eq!(Json::Arr(sent), mail_only_sent(c));
         assert_eq!(&hist, at(c, "hist_after"));
     }
 }
@@ -549,21 +570,16 @@ fn zone_watch_runs() {
                         subject.as_str().into(),
                         text.as_str().into(),
                     ]));
-                    sent.push(Json::Arr(vec![
-                        "tg".into(),
-                        Json::Null,
-                        text.as_str().into(),
-                    ]));
-                    let (e, t) = (b(c, "email_ok"), b(c, "tg_ok"));
-                    if e || t {
+                    let ok = delivered(c);
+                    if ok {
                         written = Some(zone::after_delivery(&state, &col, now));
                     }
-                    stdout = sent_line(e, t, &subject);
+                    stdout = sent_line(ok, &subject);
                 }
             }
         }
-        assert_eq!(stdout, s(c, "stdout"), "case at {now}");
-        assert_eq!(&Json::Arr(sent), at(c, "sent"), "case at {now}");
+        assert_eq!(stdout, mail_only_stdout(c), "case at {now}");
+        assert_eq!(Json::Arr(sent), mail_only_sent(c), "case at {now}");
         match (at(c, "state_after"), written) {
             (Json::Null, None) => {}
             (Json::Null, Some(w)) => assert_eq!(
@@ -664,21 +680,16 @@ fn froth_watch_runs() {
                         subject.as_str().into(),
                         text.as_str().into(),
                     ]));
-                    sent.push(Json::Arr(vec![
-                        "tg".into(),
-                        Json::Null,
-                        text.as_str().into(),
-                    ]));
-                    let (e, t) = (b(c, "email_ok"), b(c, "tg_ok"));
-                    if e || t {
+                    let ok = delivered(c);
+                    if ok {
                         written = Some(state);
                     }
-                    stdout = sent_line(e, t, &subject);
+                    stdout = sent_line(ok, &subject);
                 }
             }
         }
-        assert_eq!(stdout, s(c, "stdout"), "case at {now}");
-        assert_eq!(&Json::Arr(sent), at(c, "sent"), "case at {now}");
+        assert_eq!(stdout, mail_only_stdout(c), "case at {now}");
+        assert_eq!(Json::Arr(sent), mail_only_sent(c), "case at {now}");
         match (at(c, "state_after"), written) {
             (Json::Null, None) => {}
             (Json::Null, Some(w)) => {

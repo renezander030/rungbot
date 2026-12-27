@@ -185,7 +185,7 @@ pub fn weekly_closes(closes: &[f64], stamps: &[f64], now: f64) -> Vec<f64> {
 }
 
 fn pct_change(from: f64, to: f64) -> Option<f64> {
-    (from != 0.0).then(|| (to / from - 1.0) * 100.0)
+    (from != 0.0).then_some((to / from - 1.0) * 100.0)
 }
 
 /// Annualised standard deviation of daily log returns, in percent.

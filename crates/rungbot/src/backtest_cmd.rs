@@ -66,7 +66,7 @@ ENVIRONMENT:
   DRY_RUN=1          monthly: print the verdict mail instead of sending it
 
 The monthly verdict goes out with --notify: by email (Resend, text only) when the
-config's notify block has one, and to its webhook and Telegram chat when set.
+config's notify block has one, and to its webhook when set.
 ";
 
 fn other(e: impl std::fmt::Display) -> Failure {
@@ -437,11 +437,16 @@ fn cmd_monthly(args: &Args, cfg: &CliConfig) -> Result<(), Failure> {
     }
     let email = cfg.notifier.email.as_ref();
     if !cfg.notify.is_configured() && email.is_none() {
+        // An old config whose only channel was Telegram still runs: the verdict is printed.
+        if !cfg.retired.is_empty() {
+            print!("{}", report.dry_run_text());
+            return Ok(());
+        }
         return Err(Failure::Config(
-            "--notify needs a `notify:` email, webhook or Telegram chat in the config".into(),
+            "--notify needs a `notify:` email or webhook in the config".into(),
         ));
     }
-    // The verdict mail (Resend, text only), then the webhook and Telegram when set.
+    // The verdict mail (Resend, text only), then the webhook when set.
     let mut sent = email.is_some_and(|e| e.send_email(&report.subject, &report.body, None));
     if cfg.notify.is_configured() {
         let empty = rungbot_core::Outcome {
@@ -475,7 +480,7 @@ fn monthly_sent_line(ok: usize, windows: usize) -> String {
 }
 
 /// The line when nothing went out. With only the mail configured it is the
-/// reference's own; with a webhook or Telegram chat too it names the verdict.
+/// reference's own; with a webhook too it names the verdict.
 fn monthly_failed_line(email_only: bool) -> &'static str {
     if email_only {
         "Failed to send monthly backtest email."

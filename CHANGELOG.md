@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.1
+
+The first published release after 0.8.6. It brings everything listed under 0.9.0 and 0.8.7, which had no release of their own. Trading behaviour is the same as in 0.8.6.
+
+**Breaking:** Telegram is gone. Alerts go out by email (Resend) or to a webhook.
+
+- An old config keeps running: Telegram keys are ignored and one warning line names the ones to delete. If Telegram was your only channel, set `notify.email` or a webhook; the steps are under 0.9.0.
+- The wallet unbond alert and the notice that `watch daily` or `watch divergence` failed now arrive by email, or at the webhook when no email is set.
+- Config mistakes are named instead of guessed: blank entries in number lists, tabs or uneven indentation, unclosed quotes, text after a closing quote, children below a plain value, and `notify` sections of the wrong kind stop with a message.
+- YAML values are read the way YAML defines them: escapes and Unicode in double quotes, backslashes and doubled apostrophes in single quotes, and `#` inside a URL. A Windows path in double quotes needs doubled backslashes; single quotes keep it as written.
+- The code passes the lints of Rust 1.101, and the tests pass on Windows paths.
+
+## 0.9.0
+
+**Breaking:** Telegram is gone. Alerts go out by email (Resend) or to a webhook.
+
+What to do:
+
+- Delete the `telegram` block and `telegram_chat_id` under `notify`, and `telegram_fill_venues` from the run config. Until you do, runs keep working: the keys are ignored and one warning line names them.
+- If Telegram was your only channel, set `notify.email`, or a webhook (`notify.webhook_url` for `rungbot`, `notify.webhook.url` for `rungbot-exec`). The warning says so when no channel is left. The mails of `rungbot-exec run`, `watch btc` and `watch divergence` need email.
+- Remove `RUNGBOT_TELEGRAM_TOKEN` from your environment; nothing reads it.
+
+What changed:
+
+- Fills, sell-policy switches and bull-policy sells are in the run's mail, as before; the extra Telegram ping is gone.
+- The wallet unbond alert and the notice that `watch daily` or `watch divergence` failed used to go to Telegram only. They now go by email, or to the webhook when no email is set.
+- `plan --notify` mails the result when no webhook is set. The `regime`, `zone` and `froth` alerts go to the webhook when no email is set.
+- The watchers' log line reads `sent: email=True | <subject>`, or `sent: webhook=True | <subject>`.
+- `rungbot-notify`: the `telegram` module and `TelegramConfig` are removed, and `Delivery` names the channel used and whether it took the alert.
+
 ## 0.8.7
 
 - Comma-separated numeric lists reject leading, trailing or repeated commas and blank entries; null still selects the default.

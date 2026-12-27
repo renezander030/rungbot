@@ -1,6 +1,6 @@
 [package]
 name = "rungbot-notify"
-description = "Notifications for rungbot: email through the Resend HTTP API, Telegram and a webhook, with signal-notice dedupe. Holds no venue key and signs nothing."
+description = "Notifications for rungbot: email through the Resend HTTP API and a webhook, with signal-notice dedupe. Holds no venue key and signs nothing."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 readme = "../../README.md"
-keywords = ["crypto", "notifications", "telegram", "email", "webhook"]
+keywords = ["crypto", "notifications", "email", "webhook"]
 categories = ["finance", "email"]
 documentation = "https://docs.rs/rungbot-notify"
 

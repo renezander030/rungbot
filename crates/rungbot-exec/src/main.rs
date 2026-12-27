@@ -2149,7 +2149,7 @@ mod tests {
         std::fs::write(
             &yaml,
             format!(
-                "watchlist:\n  AAA: a\nrouting:\n  AAA: gate AAA_USDT USDT\norder_journal: \"{}\"\n",
+                "watchlist:\n  AAA: a\nrouting:\n  AAA: gate AAA_USDT USDT\norder_journal: '{}'\n",
                 journal.display()
             ),
         )
@@ -2172,7 +2172,7 @@ mod tests {
         std::fs::write(
             &yaml,
             format!(
-                "watchlist:\n  AAA: a\nrouting:\n  AAA: gate AAA_USDT USDT\norder_journal: \"{}\"\nrun_lock: \"{}\"\n",
+                "watchlist:\n  AAA: a\nrouting:\n  AAA: gate AAA_USDT USDT\norder_journal: '{}'\nrun_lock: '{}'\n",
                 journal.display(),
                 d.join("own.lock").display()
             ),

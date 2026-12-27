@@ -220,15 +220,8 @@ dashboard:
       # api: https://mempool.space/api
 
 # --- Where the mails go --------------------------------------------------------------
-# Venues whose fills each get a Telegram ping, for a venue whose own order notices are
-# off; the housekeeping mail lists every fill either way. Empty = none.
-# telegram_fill_venues: gate
 notify:
   email:
     from: alerts@example.com
     to: me@example.com
     api_key_env: RESEND_API_KEY
-  telegram:
-    chat_id: "123456"
-    token_env: RUNGBOT_TELEGRAM_TOKEN
-    # quiet_hours: "22-07"      # UTC hours a message arrives without a sound
