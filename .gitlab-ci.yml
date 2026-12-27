@@ -1,4 +1,6 @@
-# Every merge request runs the tests.
+# The same checks as .github/workflows/tests.yml, so what GitHub refuses fails here first.
+# A step added there is added here. Windows and macOS have no machine here: the windows jobs
+# find what Linux can show of a Windows fault (see tools/ci/windows.sh for what they cannot).
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -11,6 +13,12 @@ default:
   before_script:
     - if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
     - export CARGO_TARGET_DIR="$HOME/.cache/gitlab-ci/$CI_PROJECT_PATH_SLUG/target"
+    # The newest stable Rust on every run, as dtolnay/rust-toolchain@stable does on GitHub,
+    # in a folder of its own so the machine's own Rust stays as it is.
+    - export RUSTUP_HOME="$HOME/.cache/gitlab-ci/rustup"
+    - rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown,x86_64-pc-windows-msvc --no-self-update
+    - export PATH="$(dirname "$(rustup which --toolchain stable rustc)"):$PATH"
+    - rustc --version
     - cargo --version
     - cargo fetch --locked
 
@@ -26,12 +34,42 @@ fmt:
 
 clippy:
   script:
-    - cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+    - cargo clippy --locked --workspace --all-targets -- -D warnings
 
 test:
   script:
-    - cargo test --locked --offline --workspace --all-features -- --test-threads=2
+    - cargo test --locked --workspace --all-features --no-fail-fast -- --test-threads=4
+
+windows-names:
+  script:
+    - tools/ci/windows.sh paths
+
+windows-paths:
+  script:
+    - tools/ci/windows.sh test
+
+windows-build:
+  script:
+    - tools/ci/windows.sh build
 
 wasm:
   script:
-    - cargo build --locked --offline -p rungbot-core --target wasm32-unknown-unknown --release
+    - cargo build --locked -p rungbot-core --target wasm32-unknown-unknown --release
+    - cargo tree --locked -p rungbot-core --target wasm32-unknown-unknown --edges normal
+
+smoke:
+  script:
+    - cargo build --locked --release -p rungbot
+    - |
+      rungbot="$CARGO_TARGET_DIR/release/rungbot"
+      "$rungbot" --version
+      work="$(mktemp -d)"
+      trap 'rm -rf "$work"' EXIT
+      "$rungbot" init --config "$work/w.yaml"
+      "$rungbot" plan --config "$work/w.yaml" --prices tests/prices.example.json --now 1700000000
+      "$rungbot" plan --config "$work/w.yaml" --prices tests/prices.example.json --now 1700000000 --json > "$work/out.json"
+      test "$(jq -r '.buys[0].sym' "$work/out.json")" = "BTC"
+
+package:
+  script:
+    - cargo package --locked --workspace

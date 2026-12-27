@@ -538,10 +538,12 @@ fn setup(sc: &Value, tag: &str) -> (Scratch, String) {
     let name = s(&sc["name"]);
     // Some texts cut at a fixed width after the state dir is named in them, so the
     // scratch dir is kept as short as the reference harness's own.
-    let base = if Path::new("/tmp").is_dir() {
+    // A temp dir named with backslashes stands for Windows (tools/ci/windows.sh): use it.
+    let temp = std::env::temp_dir();
+    let base = if Path::new("/tmp").is_dir() && !temp.to_string_lossy().contains('\\') {
         PathBuf::from("/tmp")
     } else {
-        std::env::temp_dir()
+        temp
     };
     let dir = base.join(format!("rr{}-{name}{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
