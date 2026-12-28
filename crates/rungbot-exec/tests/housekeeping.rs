@@ -275,6 +275,7 @@ fn housekeeping_matches_the_reference_run_after_run() {
     let mut f = Vec::new();
     let scenarios = g["scenarios"].as_array().unwrap();
     assert!(scenarios.len() >= 6);
+    let mut fills = 0;
     for sc in scenarios {
         let name = s(&sc["name"]);
         let st = settings(&sc["settings"]);
@@ -368,8 +369,28 @@ fn housekeeping_matches_the_reference_run_after_run() {
             );
             check(&mut f, same(&out["ttl"], &jv(&ttl), &format!("{at} ttl")));
             check(&mut f, same(&out["pnl"], &jv(&pnl), &format!("{at} pnl")));
+            // Every line that books a fill names its order for the mail: the venue, the
+            // fill price and the note of a journal row of that coin.
+            for r in results.iter().filter(|r| r.text.contains("FILLED")) {
+                fills += 1;
+                let named = r.order.as_ref().is_some_and(|t| {
+                    journal.orders.values().any(|o| {
+                        let price = o.avg_price.map(|p| format!("${}", pyfmt::g(p, 6)));
+                        let rung = o.rung.map(housekeeping::rung_note);
+                        Some(&o.sym) == r.sym.as_ref()
+                            && o.exch == t.exch
+                            && t.price.is_some()
+                            && (price.is_none() || price == t.price)
+                            && t.note == o.note.clone().or(rung)
+                    })
+                });
+                if !named {
+                    f.push(format!("{at}: order tag {:?} on {:?}", r.order, r.text));
+                }
+            }
         }
     }
+    assert!(fills >= 5, "only {fills} fill lines replayed");
     finish("housekeeping", f);
 }
 

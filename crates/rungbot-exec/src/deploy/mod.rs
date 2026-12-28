@@ -47,7 +47,7 @@ use rungbot_core::deploy::{self as plan, Pinned, PlanKnobs, ZoneOverride};
 use rungbot_core::watch::pyfmt::{round as py_round, sum as py_sum};
 use serde_json::{json, Map, Value};
 
-use crate::housekeeping::Persist;
+use crate::housekeeping::{OrderTag, Persist};
 use crate::journal::{Journal, Order, POLICY_SELL_LABEL};
 use crate::pyfmt::{fixed, g, num, truthy, truthy_f};
 use crate::reconcile::{price_eq, settle_cancel, Settled, VenueSource};
@@ -222,6 +222,12 @@ impl<'a> Layer<'a> {
             Lvl::Err => r.err = Some(t),
         }
         self.results.push(r);
+    }
+    /// Name the order behind the result just pushed.
+    fn tag(&mut self, t: OrderTag) {
+        if let Some(r) = self.results.last_mut() {
+            r.order = Some(t);
+        }
     }
     fn done(&mut self, t: String) {
         self.push(None, None, false, Lvl::Done, t)
@@ -696,6 +702,8 @@ impl<'a> Layer<'a> {
                     legs.join("; ")
                 ),
             );
+            // Each leg above carries its own price and note.
+            self.tag(OrderTag::new(exch, None, None));
         }
         Ok(placements)
     }
@@ -1024,6 +1032,7 @@ impl<'a> Layer<'a> {
                         g(o.price.unwrap_or(0.0), 6)
                     ),
                 );
+                self.tag(OrderTag::new(&o.exch, o.price, o.note.as_deref()));
             }
         }
         Ok(())

@@ -225,3 +225,5 @@ notify:
     from: alerts@example.com
     to: me@example.com
     api_key_env: RESEND_API_KEY
+  # webhook:                    # takes every alert when no email is set
+  #   url: https://hooks.example/rungbot
