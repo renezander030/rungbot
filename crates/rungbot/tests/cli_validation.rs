@@ -124,6 +124,11 @@ fn an_old_telegram_config_runs_with_one_warning() {
         ] {
             let line = plan(&format!("{other}{block}"));
             assert!(!line.contains("no alert channel"), "{line}");
+            assert_eq!(
+                line.contains("`watch btc` and `watch divergence` need `notify.email`"),
+                !other.contains("email"),
+                "{line}"
+            );
         }
     }
     let out = f.check(&[("RESEND_API_KEY", "k")]);

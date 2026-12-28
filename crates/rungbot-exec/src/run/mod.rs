@@ -42,7 +42,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use crate::housekeeping::{Books, LadderState, Level, Outcome, Persist};
+use crate::housekeeping::{Books, LadderState, Level, OrderTag, Outcome, Persist};
 use crate::journal::Journal;
 use crate::reconcile::VenueSource;
 use crate::{pyfmt, store};
@@ -79,6 +79,8 @@ pub struct RunResult {
     pub err: Option<String>,
     /// A note for the log only: no mail, no decision line.
     pub info: Option<String>,
+    /// The order this line is about: the mails print it after the text.
+    pub order: Option<OrderTag>,
 }
 
 impl RunResult {
@@ -104,6 +106,14 @@ impl RunResult {
             .to_string()
     }
 
+    /// The order tag as a mail prints it after the text, with its leading space.
+    pub fn order_tail(&self) -> String {
+        self.order
+            .as_ref()
+            .map(|t| format!(" {t}"))
+            .unwrap_or_default()
+    }
+
     /// A housekeeping outcome as a result line.
     pub fn from_outcome(o: &Outcome) -> RunResult {
         let mut r = RunResult {
@@ -112,6 +122,7 @@ impl RunResult {
             mode: Some(o.mode.clone()),
             hk: o.hk,
             committed: o.committed,
+            order: o.order.clone(),
             ..Default::default()
         };
         match o.level {
@@ -168,7 +179,8 @@ impl RunResult {
 
 /// Where a run sends its mail and alerts.
 pub trait Outbox {
-    /// `true` when the mail went out; the reason is on stderr otherwise.
+    /// One of the run's mails: by email, or its subject and text to the webhook when no
+    /// email is set. `true` when it went out; the reason is on stderr otherwise.
     fn email(&self, subject: &str, text: &str, html: Option<&str>) -> bool;
     /// An alert that is in no mail: by email, or to the webhook when no email is set.
     fn alert(&self, subject: &str, text: &str);
@@ -176,7 +188,7 @@ pub trait Outbox {
 
 impl Outbox for rungbot_notify::Notifier {
     fn email(&self, subject: &str, text: &str, html: Option<&str>) -> bool {
-        self.send_email(subject, text, html)
+        self.deliver(subject, text, html).ok
     }
     fn alert(&self, subject: &str, text: &str) {
         let _ = rungbot_notify::Notifier::alert(self, subject, text);

@@ -180,7 +180,11 @@ pub fn build_signals_email(
         lines.push("== EXECUTION ==".into());
         for res in execution {
             let (tag, msg) = exec_text(res);
-            lines.push(format!("  {tag}{}{msg}", sym_prefix(res)));
+            lines.push(format!(
+                "  {tag}{}{msg}{}",
+                sym_prefix(res),
+                res.order_tail()
+            ));
         }
         lines.push(String::new());
     }
@@ -386,9 +390,13 @@ pub fn build_signals_email(
             rows_html.push_str(&format!(
                 "<tr><td style='padding:4px 10px;color:{color};font-weight:600'>{tag}</td>\
                  <td style='padding:4px 10px;font-weight:600'>{}</td>\
-                 <td style='padding:4px 10px'>{}</td></tr>",
+                 <td style='padding:4px 10px'>{}{}</td></tr>",
                 res.sym.as_deref().unwrap_or(""),
-                res.message()
+                res.message(),
+                res.order_tail()
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
             ));
         }
         exec_html = format!(
@@ -451,7 +459,11 @@ pub fn build_housekeeping_email(noteworthy: &[&RunResult], when: &str) -> (Strin
         } else {
             ("ERR  ", res.get("err").unwrap_or(""))
         };
-        lines.push(format!("  {tag}{}{msg}", sym_prefix(res)));
+        lines.push(format!(
+            "  {tag}{}{msg}{}",
+            sym_prefix(res),
+            res.order_tail()
+        ));
     }
     lines.push(String::new());
     lines.push(format!("Checked: {when}"));
@@ -569,6 +581,33 @@ pub fn build_btc_email(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::housekeeping::OrderTag;
+
+    #[test]
+    fn a_line_about_an_order_ends_with_its_venue_price_and_note() {
+        let mut fill = RunResult {
+            sym: Some("AAA".into()),
+            done: Some("DEPLOY BUY FILLED ~100 AAA (~$10.00 @ $0.1)".into()),
+            order: Some(OrderTag::new("gate", Some(0.1), Some(" zone 1 <low> "))),
+            ..Default::default()
+        };
+        let (_, text) = build_housekeeping_email(&[&fill], "W");
+        let line =
+            "  DONE AAA: DEPLOY BUY FILLED ~100 AAA (~$10.00 @ $0.1) [gate @ $0.1 | zone 1 <low>]";
+        assert!(text.lines().any(|l| l == line), "{text}");
+        for (tag, want) in [
+            (OrderTag::new("gate", None, Some(" ")), " [gate]"),
+            (
+                OrderTag::new("revx", Some(2.0), None).estimated(),
+                " [revx @ ~$2]",
+            ),
+        ] {
+            fill.order = Some(tag);
+            assert_eq!(fill.order_tail(), want);
+        }
+        fill.order = None;
+        assert_eq!(fill.order_tail(), "");
+    }
 
     #[test]
     fn prices_print_as_the_reference_printed_them() {

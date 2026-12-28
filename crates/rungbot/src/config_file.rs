@@ -53,7 +53,11 @@ pub struct CliConfig {
 impl CliConfig {
     /// The one line that names the ignored Telegram settings, when the file has any.
     pub fn retired_warning(&self) -> Option<String> {
-        rungbot_notify::retired::warning(&self.retired, self.notifier.is_configured())
+        let mut w = rungbot_notify::retired::warning(&self.retired, self.notifier.is_configured())?;
+        if self.notifier.email.is_none() {
+            w.push_str("; `watch btc` and `watch divergence` need `notify.email`");
+        }
+        Some(w)
     }
 }
 
@@ -374,6 +378,12 @@ fn notifier_from(node: Option<&Yaml>) -> Result<Notifier, ConfigError> {
             c.api_key_env = k;
         }
         c.api_key_file = text(e.get("api_key_file"));
+        if let Some(u) = text(e.get("endpoint")) {
+            if !u.starts_with("https://") && !u.starts_with("http://") {
+                return err("`notify.email.endpoint` must be an http(s) URL");
+            }
+            c.endpoint = u;
+        }
         out.email = Some(c.with_env_overrides());
     }
     out.webhook = text(n.get("webhook_url")).map(WebhookConfig::new);
@@ -722,6 +732,22 @@ fn apply_env(cfg: Config) -> Result<Config, ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_email_endpoint_is_read_and_must_be_a_url() {
+        let load = |e: &str| {
+            from_str(&format!(
+                "coins:\n  BTC:\n    venue: binance\n    pair: BTCUSDT\n    entry: 100\nnotify:\n  email:\n    from: a@example.com\n    \
+                 to: b@example.com\n{e}"
+            ))
+        };
+        let email = |e: &str| load(e).unwrap().notifier.email.unwrap();
+        assert_eq!(email("").endpoint, EmailConfig::new("a", "b").endpoint);
+        let local = "http://127.0.0.1:9/emails";
+        assert_eq!(email(&format!("    endpoint: {local}\n")).endpoint, local);
+        let e = load("    endpoint: 127.0.0.1\n").unwrap_err();
+        assert!(e.to_string().contains("notify.email.endpoint"), "{e}");
+    }
 
     #[test]
     fn the_shipped_example_loads() {

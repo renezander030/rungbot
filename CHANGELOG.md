@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2
+
+Fill alerts say more, and they reach you without email. Trading behaviour is the same as in 0.9.1.
+
+- Every buy and sell fill in the mails of `rungbot-exec run` ends with the venue, the price and the order's note, for example `[gate @ $0.1 | zone 1]`. A ladder order has no note, so its rung is named; a bull-policy sell names the rule that sold.
+- With a webhook and no email, the mails of `rungbot-exec run` now go to the webhook: signals, fills, sell-policy switches, bull-policy sells, the BTC level alert and errors. Before, they reached nobody. With email set nothing changes.
+- `rungbot` now honours `notify.email.endpoint`, as `rungbot-exec` already did.
+- The warning about old Telegram keys says which alerts still need email: `watch btc` and `watch divergence`. The README has a table of which alert uses which channel.
+
 ## 0.9.1
 
 The first published release after 0.8.6. It brings everything listed under 0.9.0 and 0.8.7, which had no release of their own. Trading behaviour is the same as in 0.8.6.

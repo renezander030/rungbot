@@ -460,7 +460,12 @@ impl RunConfig {
     /// The one line that names the ignored Telegram settings, when the file has any.
     pub fn retired_warning(&self) -> Option<String> {
         let set = |k: &str| self.notify.get(k).is_some_and(|v| !v.is_null());
-        rungbot_notify::retired::warning(&self.retired, set("email") || set("webhook"))
+        let mut w =
+            rungbot_notify::retired::warning(&self.retired, set("email") || set("webhook"))?;
+        if !set("email") && set("webhook") {
+            w.push_str("; no email is set, so every alert goes to the webhook");
+        }
+        Some(w)
     }
 
     /// Build from YAML text and an environment lookup.
@@ -1215,6 +1220,13 @@ mod tests {
             let n: rungbot_notify::Notifier = serde_json::from_value(c.notify.clone()).unwrap();
             assert!(!n.is_configured());
         }
+
+        let c = load(&format!(
+            "notify:\n  webhook:\n    url: https://hooks.example/x\n{tg}"
+        ));
+        let w = c.retired_warning().unwrap();
+        assert!(w.contains("every alert goes to the webhook"), "{w}");
+        assert!(!w.contains("no alert channel"), "{w}");
     }
 
     #[test]

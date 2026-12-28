@@ -145,6 +145,64 @@ pub struct Outcome {
     pub committed: bool,
     pub level: Level,
     pub text: String,
+    /// The order this line is about, for the mail; `None` on every other line.
+    pub order: Option<OrderTag>,
+}
+
+/// What a mail line says about its order besides the text: the venue, the price and the
+/// order's note. It is printed after the text as `[gate @ $0.1 | zone 1]`. It is not part
+/// of the result line, so the decision log and the state files do not carry it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrderTag {
+    pub exch: String,
+    /// The price as printed: `$0.1`, or `~$0.1` before the fill is known.
+    pub price: Option<String>,
+    pub note: Option<String>,
+}
+
+impl OrderTag {
+    /// A blank note counts as none.
+    pub fn new(exch: &str, price: Option<f64>, note: Option<&str>) -> OrderTag {
+        OrderTag {
+            exch: exch.into(),
+            price: nonzero(price).map(|p| format!("${}", g(p, 6))),
+            note: note
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string),
+        }
+    }
+
+    /// The tag of a journaled order. An order without a note is named by its rung.
+    fn of(o: &Order, price: Option<f64>) -> OrderTag {
+        let mut t = OrderTag::new(&o.exch, price, o.note.as_deref());
+        t.note = t.note.or(o.rung.map(rung_note));
+        t
+    }
+
+    /// The price is an estimate: the fill is not known yet.
+    pub fn estimated(mut self) -> OrderTag {
+        self.price = self.price.map(|p| format!("~{p}"));
+        self
+    }
+}
+
+/// The note of a ladder order, which has none in the journal.
+pub fn rung_note(rung: i64) -> String {
+    format!("rung {rung}")
+}
+
+impl std::fmt::Display for OrderTag {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "[{}", self.exch)?;
+        if let Some(p) = &self.price {
+            write!(f, " @ {p}")?;
+        }
+        if let Some(n) = &self.note {
+            write!(f, " | {n}")?;
+        }
+        f.write_str("]")
+    }
 }
 
 impl Outcome {
@@ -157,7 +215,13 @@ impl Outcome {
             committed: false,
             level,
             text,
+            order: None,
         }
+    }
+
+    fn order(mut self, tag: OrderTag) -> Outcome {
+        self.order = Some(tag);
+        self
     }
 
     fn side(mut self, side: &str) -> Outcome {
@@ -326,6 +390,7 @@ pub fn fetch_balances(venues: &dyn VenueSource, mode: &str) -> (Balances, Vec<Ou
                     committed: false,
                     level: Level::Err,
                     text: format!("{name} balances: {e}"),
+                    order: None,
                 });
             }
         }
@@ -619,6 +684,7 @@ fn book_fills(
         let fq = o.filled_quote.unwrap_or(0.0);
         let fill_price = || nonzero(o.avg_price).unwrap_or(if fb != 0.0 { fq / fb } else { 0.0 });
         let head = format!("~{} {sym} (~${}", g(fb, 6), pyfmt::fixed(fq, 2));
+        let tag = OrderTag::of(o, Some(fill_price()));
         match o.kind.as_str() {
             "market_buy" => {
                 let fp = fill_price();
@@ -635,7 +701,8 @@ fn book_fills(
                             ),
                         )
                         .side("buy")
-                        .committed(),
+                        .committed()
+                        .order(tag),
                     );
                     continue;
                 }
@@ -656,7 +723,7 @@ fn book_fills(
                 )?;
                 res.text = format!("BUY FILLED {head}); {}", res.text);
                 res.hk = true;
-                out.push(res.side("buy").committed());
+                out.push(res.side("buy").committed().order(tag));
             }
             "deploy_buy" => {
                 if o.exch == "revx" && s.route(sym).is_none_or(|r| r.exch != "revx") {
@@ -669,7 +736,8 @@ fn book_fills(
                             ),
                         )
                         .side("buy")
-                        .committed(),
+                        .committed()
+                        .order(tag),
                     );
                     continue;
                 }
@@ -692,7 +760,8 @@ fn book_fills(
                         ),
                     )
                     .side("buy")
-                    .committed(),
+                    .committed()
+                    .order(tag),
                 );
             }
             kind => {
@@ -710,7 +779,8 @@ fn book_fills(
                         ),
                     )
                     .side("sell")
-                    .committed(),
+                    .committed()
+                    .order(tag),
                 );
                 if let Some(c) = books.ladder.get_mut(sym).and_then(Value::as_object_mut) {
                     c.insert("win_until".into(), json!(now + s.window_hours * 3600.0));
@@ -811,7 +881,8 @@ pub fn retry_failed_limit_sells(
                         Level::Done,
                         format!("RETRY OK: limit sell {} {sym} @ ${}", g(base, 6), g(lim, 6)),
                     )
-                    .committed(),
+                    .committed()
+                    .order(OrderTag::of(&o, Some(lim))),
                 );
             }
             Err(e) => {
@@ -983,7 +1054,8 @@ pub fn manage_resting_sells(
                                 pyfmt::fixed(s.target_pct, 0)
                             ),
                         )
-                        .committed(),
+                        .committed()
+                        .order(OrderTag::of(&o, Some(tgt))),
                     );
                 }
                 Err(e) => {

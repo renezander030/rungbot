@@ -20,6 +20,10 @@
 //! this runtime's. Scenarios that exercise a reference bug ported fixed say so in their
 //! `fixed` note, and the frozen state carries the fixed values.
 //!
+//! The mails are compared without the order tag that ends a line about an order
+//! (`[gate @ $0.1 | rung 1]`): the reference had none. [`untagged`] takes it off, and
+//! every line that books a fill must have had one.
+//!
 //! Comparison rules as in `golden.rs`: numbers compare by value, and in objects a `null`
 //! equals an absent key.
 
@@ -90,6 +94,31 @@ fn text_eq(a: &str, b: &str, at: &str) -> Result<(), String> {
     ))
 }
 
+/// A mail body without the order tag that ends a line or a table cell. A line that says
+/// an order filled and has no tag is an error.
+fn untagged(body: &str) -> Result<String, String> {
+    let end = if body.starts_with('<') { "</td>" } else { "\n" };
+    let mut out = Vec::new();
+    for part in body.split(end) {
+        let tag = part
+            .strip_suffix(']')
+            .and_then(|p| {
+                ["binance", "gate", "revx"]
+                    .iter()
+                    .filter_map(|v| p.rfind(&format!(" [{v}")))
+                    .max()
+            })
+            // Not a tag when another bracket closes before the end.
+            .filter(|at| !part[*at..part.len() - 1].contains(']'));
+        let fill = ["BOUGHT ~", "SOLD ~", "FILLED ~", "BUY ~$"];
+        if tag.is_none() && fill.iter().any(|w| part.contains(w)) {
+            return Err(format!("no order tag on {part:?}"));
+        }
+        out.push(&part[..tag.unwrap_or(part.len())]);
+    }
+    Ok(out.join(end))
+}
+
 fn s(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
@@ -125,6 +154,8 @@ struct Fault {
     panic_on_write: bool,
     /// Run as `run --dry-run --state-dir`: the shadow run.
     shadow: bool,
+    /// Not a fault: send the mails through this notifier instead of capturing them.
+    notifier: Option<rungbot_notify::Notifier>,
     /// Run as a plain `--dry-run`, with a venue set that panics when asked for a venue.
     preview: bool,
 }
@@ -383,6 +414,8 @@ fn result_of(v: &Value) -> RunResult {
         warn: o("warn"),
         err: o("err"),
         info: o("info"),
+        // The scripted deploy and audit lines name no order.
+        order: None,
     }
 }
 
@@ -662,7 +695,10 @@ fn drive(sc: &Value, run: &Value, dir: &Path, yaml: &str, at: &str, fault: &Faul
                 &venues
             },
             market: &market,
-            outbox: &outbox,
+            outbox: match &fault.notifier {
+                Some(n) => n as &dyn Outbox,
+                None => &outbox,
+            },
             deploy: &mut deploy,
             audit: &mut audit,
             clock: &clock,
@@ -738,16 +774,10 @@ fn replay(sc: &Value, failures: &mut Vec<String>) {
                     s(&b["subject"]),
                     &format!("mail[{j}].subject"),
                 ));
-                check(text_eq(
-                    s(&a["text"]),
-                    s(&b["text"]),
-                    &format!("mail[{j}].text"),
-                ));
-                check(text_eq(
-                    s(&a["html"]),
-                    s(&b["html"]),
-                    &format!("mail[{j}].html"),
-                ));
+                for part in ["text", "html"] {
+                    let at = format!("mail[{j}].{part}");
+                    check(untagged(s(&b[part])).and_then(|ours| text_eq(s(&a[part]), &ours, &at)));
+                }
                 check(same(
                     &json!(a["html"].is_null()),
                     &json!(b["html"].is_null()),
@@ -812,6 +842,125 @@ impl OfflineGuard {
     fn set() -> OfflineGuard {
         std::env::set_var("RUNGBOT_OFFLINE", "1");
         OfflineGuard
+    }
+}
+
+/// A local HTTP server that takes every POST and hands its JSON body to the receiver.
+fn sink() -> (String, std::sync::mpsc::Receiver<Value>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/x", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = BufReader::new(conn.unwrap());
+            let mut len = 0;
+            loop {
+                let mut line = String::new();
+                conn.read_line(&mut line).unwrap();
+                let line = line.trim().to_ascii_lowercase();
+                if let Some(v) = line.strip_prefix("content-length:") {
+                    len = v.trim().parse().unwrap();
+                }
+                if line.is_empty() {
+                    break;
+                }
+            }
+            let mut body = vec![0; len];
+            conn.read_exact(&mut body).unwrap();
+            // Handed over before the answer, so it is there once the send returns.
+            if tx.send(serde_json::from_slice(&body).unwrap()).is_err() {
+                return;
+            }
+            conn.get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                .unwrap();
+        }
+    });
+    (url, rx)
+}
+
+/// Fills, sell-policy switches and bull-policy sells arrive over HTTP with venue, price
+/// and note: by email when it is set, at the webhook when it is not.
+#[test]
+#[cfg_attr(windows, ignore = "reference texts carry POSIX paths")]
+fn the_alerts_arrive_by_email_or_at_the_webhook() {
+    const NAME: &str = "the_alerts_arrive_by_email_or_at_the_webhook";
+    const CHILD: &str = "RUNGBOT_TEST_ALERTS_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        // The other tests of this process keep the network off, so the sends to
+        // 127.0.0.1 happen in a process of their own.
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .env(CHILD, "1")
+            .env("RESEND_API_KEY", "test-key")
+            .env_remove("RUNGBOT_OFFLINE")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && text.contains("1 passed"),
+            "{text}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
+    let g = golden();
+    for channel in ["email", "webhook"] {
+        let (url, rx) = sink();
+        let notify = match channel {
+            "email" => json!({"email": {"from": "a@example.com", "to": "b@example.com",
+                                        "endpoint": url}}),
+            _ => json!({"webhook": {"url": url}}),
+        };
+        let fault = Fault {
+            notifier: Some(serde_json::from_value(notify).unwrap()),
+            ..Default::default()
+        };
+        let mut all = String::new();
+        for name in [
+            "sell_policy",
+            "sell_ladder",
+            "dip_executed",
+            "hooks_async_errors",
+        ] {
+            let sc = g["scenarios"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|sc| s(&sc["name"]) == name)
+                .unwrap();
+            let (scratch, yaml) = setup(sc, &format!("-{channel}"));
+            let dstr = scratch.0.display().to_string();
+            for (i, run) in sc["runs"].as_array().unwrap().iter().enumerate() {
+                let at = format!("{channel} {name}[{i}]");
+                drive(sc, run, &scratch.0, &yaml, &at, &fault);
+                let got: Vec<Value> = rx.try_iter().collect();
+                let want = run["mails"].as_array().unwrap();
+                assert_eq!(got.len(), want.len(), "{at}: {got:?}");
+                for (a, b) in want.iter().zip(&got) {
+                    assert_eq!(s(&a["subject"]), s(&b["subject"]), "{at}");
+                    let text = s(&b["text"]).replace(&dstr, "<dir>");
+                    text_eq(s(&a["text"]), &untagged(&text).unwrap(), &at).unwrap();
+                    match channel {
+                        "email" => assert_eq!(a["html"].is_null(), b["html"].is_null(), "{at}"),
+                        _ => assert_eq!(b["source"], json!("rungbot"), "{at}"),
+                    }
+                    all.push_str(&text);
+                }
+            }
+        }
+        for want in [
+            "BOUGHT ~50 AAA (~$50.00); LIMIT SELL placed @ $1.15115 [revx @ $1 | rung 1]",
+            "BUY ~$50.00 placed, awaiting fill; limit sell pairs once the fill reconciles [revx @ ~$1 | rung 1]",
+            "BUY FILLED ~12 AAA (~$12.00); LIMIT SELL placed @ $1.15115 [revx @ $1 | rung 1]",
+            "SOLD ~33.33 AAA (~$49.99); realized +8.84 USD (+21.5%) [revx @ $1.4999 | rung 1]",
+            "SOLD ~20 AAA (~$112.00); realized +87.31 USD (+353.6%) [revx @ $5.6 | 4x over cost: tranche 1/4]",
+            "SELL POLICY: BULL rules now govern sells",
+            "SELL POLICY: ladder",
+        ] {
+            assert!(all.contains(want), "{channel}: no {want:?} in\n{all}");
+        }
     }
 }
 
