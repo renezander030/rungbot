@@ -9,15 +9,17 @@ cd "$(dirname "$0")/../.."
 scratch=
 trap 'rm -rf "$scratch"' EXIT
 
+# unix-paths.pl reads the strings of every Rust file, whatever the root of the path is called.
 paths() {
   local allowed=tools/ci/unix-paths.allowed found
-  found="$(git grep -ohE --full-name \
-    -e '"/(tmp|dev|bin|sbin|etc|usr|var|proc|sys|home|opt|root|run|private)(/[^"]*)?"' \
-    -e '\bCommand::new\("[^"]*"' -- '*.rs' | sort -u)"
-  if ! diff <(grep -vE '^(#|$)' "$allowed" | sort -u) <(printf '%s\n' "$found"); then
+  found="$(git ls-files -z --cached --others --exclude-standard -- '*.rs' |
+    xargs -0 perl tools/ci/unix-paths.pl)"
+  if ! diff <(grep -vE '^(#|$)' "$allowed" | LC_ALL=C sort -u) \
+    <(sed -E 's/\t(.*):[0-9]+$/ \1/' <<<"$found" | LC_ALL=C sort -u); then
     echo "A unix path or program changed in the sources (> new, < gone)." >&2
-    echo "Use std::env::temp_dir() or put the test behind #[cfg(unix)]; add it to $allowed only" >&2
-    echo "when Windows never opens the path or starts the program." >&2
+    echo "Use std::env::temp_dir() instead. Add it to $allowed only when Windows never opens" >&2
+    echo "the path or starts the program, as in code behind #[cfg(unix)]. New places:" >&2
+    sort -t $'\t' -k2,2V <<<"$found" | grep -vFf <(grep -vE '^(#|$)' "$allowed" | sed -E 's/ (crates[^ ]*)$/\t\1:/') >&2 || true
     return 1
   fi
 }
@@ -80,3 +82,13 @@ esac
 # never run; "/" still separates folders; files that are open can be deleted and renamed;
 # names differ by upper and lower case; line endings stay "\n"; cmd.exe, exit codes, file
 # rights, the clock, the network layer and linking behave as on Linux.
+#
+# Not seen by "paths", which reads the string literals of the Rust files:
+#   a path put together from parts, such as "/" and "data" joined, a byte array, or a variable;
+#   a path glued to a word before it, such as "-I/data", or whose first name starts with one of
+#   the characters * = ? ! # ( [ and a bare "/" outside Path::new and PathBuf::from;
+#   a second use of a listed path in the same file, and whether code runs on Windows at all;
+#   a text that is sent as a web address and also opened: the address argument of a request
+#   call and what follows "GET " and the like in a text are taken for addresses;
+#   text in ordinary comments, in other files that the sources include, and a program name
+#   that is not written directly in Command::new.
