@@ -29,8 +29,8 @@ use super::funding;
 use super::signals::Signal;
 use super::RunResult;
 use crate::housekeeping::{
-    self, cost_basis, fetch_balances, log_pnl, pair_limit_sell, pnl_tail, set_cost_basis, Balances,
-    Books, LadderState, Persist, Route, RunCtx, Settings,
+    self, cost_basis, fetch_balances, log_pnl, pair_limit_sell, pnl_tail, rung_note,
+    set_cost_basis, Balances, Books, LadderState, OrderTag, Persist, Route, RunCtx, Settings,
 };
 use crate::ids;
 use crate::journal::{client_id, Order, Side, POLICY_SELL_LABEL};
@@ -571,6 +571,7 @@ fn live_buy(
         });
         let _ = io.persist.journal(io.books.journal);
         out.committed = true;
+        out.order = Some(OrderTag::new(exch, Some(price), Some(&rung_note(r.rung))).estimated());
         out.done = Some(format!(
             "BUY ~${notional:.2} placed, awaiting fill; limit sell pairs once the fill reconciles"
         ));
@@ -605,6 +606,7 @@ fn live_buy(
         fp,
     );
     out.committed = true;
+    out.order = Some(OrderTag::new(exch, Some(fp), Some(&rung_note(r.rung))));
     if ctx.policy_on {
         out.done = Some(format!(
             "BOUGHT ~{} {sym} (~${fq:.2}); core add under the bull sell policy (no +{:.0}% pair)",
@@ -737,6 +739,9 @@ fn live_sell(
             );
             io.persist.pnl(io.books.pnl);
             out.committed = true;
+            let rung = rung_note(r.rung);
+            let note = r.policy.as_deref().filter(|p| !p.is_empty());
+            out.order = Some(OrderTag::new(exch, Some(avg), note.or(Some(&rung))));
             out.done = Some(format!(
                 "SOLD ~{} {sym} (~${fq:.2}){}",
                 g(fqty, 6),

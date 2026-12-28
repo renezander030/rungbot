@@ -90,6 +90,12 @@ impl Notifier {
     /// One alert to a person: by email, or to the webhook (`{"source", "subject", "text"}`)
     /// when no email is configured. The reason for a failure goes to stderr.
     pub fn alert(&self, subject: &str, text: &str) -> Delivery {
+        self.deliver(subject, text, None)
+    }
+
+    /// [`Notifier::alert`] with an HTML part. Only email carries it; the webhook gets the
+    /// text.
+    pub fn deliver(&self, subject: &str, text: &str, html: Option<&str>) -> Delivery {
         if self.email.is_none() && self.webhook.is_some() {
             let sent = self.webhook(&serde_json::json!({
                 "source": "rungbot",
@@ -106,7 +112,7 @@ impl Notifier {
         }
         Delivery {
             channel: "email",
-            ok: self.send_email(subject, text, None),
+            ok: self.send_email(subject, text, html),
         }
     }
 }

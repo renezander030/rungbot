@@ -198,7 +198,21 @@ nothing; `--save` appends `decisions.jsonl` beside the state file.
 
 rungbot has two alert channels, email and webhook. A config that still names a channel
 removed in 0.9.0 keeps running, and one warning line names the key to delete (see the
-[changelog](CHANGELOG.md)).
+[changelog](CHANGELOG.md)). What each channel carries:
+
+| Alert | Email set | Webhook only |
+|---|---|---|
+| `rungbot-exec run`: signals, fills, sell-policy switches, bull-policy sells, the BTC level, errors | email | webhook |
+| wallet unbond alert | email | webhook |
+| `watch regime`, `zone`, `froth`, and the notice that `daily` or `divergence` failed | email | webhook |
+| `watch btc`, `watch divergence` | email | not sent: these need email |
+| `plan --notify` | webhook when set, else email | webhook |
+
+`rungbot` reads the webhook from `notify.webhook_url`, `rungbot-exec` from
+`notify.webhook.url`. Alerts reach it as JSON with `source`, `subject` and `text`;
+`plan --notify` posts its report. `notify.email.endpoint` replaces the Resend address in
+both, for a relay or a local test; the Resend key is sent there, so name only a host you
+trust.
 
 ## Watchers
 
@@ -318,7 +332,9 @@ housekeeping, the decision log `decisions.jsonl`, one mail per new signal and th
 level alert. `--dry-run` computes and prints without placing, saving or mailing
 anything; a run that finds another holding the lock prints `SKIPPED` and exits 0.
 [`contrib/systemd`](contrib/systemd) runs it every 30 minutes. Every fill goes into
-the housekeeping mail, or into the signal mail when the same run has a new signal.
+the housekeeping mail, or into the signal mail when the same run has a new signal. A fill
+line ends with the order's venue, price and note: `[gate @ $0.1 | zone 1]`. With no
+email set, these mails go to `notify.webhook.url`.
 
 `rungbot-exec health` answers "is the scheduled run still running?" without calling a
 venue: the last completed run from the decision log, whether the journal reads, the
